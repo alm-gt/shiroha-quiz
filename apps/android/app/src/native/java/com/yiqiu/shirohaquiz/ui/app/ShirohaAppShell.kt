@@ -415,7 +415,8 @@ fun ShirohaAppShell() {
                             onOpenQuestionSearch = { navigateTo(MainTab.QuestionSearch) },
                             onOpenBankDetail = { bankId ->
                                 navigateTo(MainTab.BankDetail, bankId = bankId)
-                            }
+                            },
+                            onOpenImport = { navigateRoot(MainTab.Import) }
                         )
                         MainTab.QuestionSearch -> QuestionSearchScreen(
                             onBack = { navigateBack() },

@@ -60,6 +60,8 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
+        // 禁止 WebView 参与嵌套滚动，横向滚动统一由 Compose 的 scrollState 驱动。
+        isNestedScrollingEnabled = false
         isFocusable = false
         isFocusableInTouchMode = false
         isClickable = false

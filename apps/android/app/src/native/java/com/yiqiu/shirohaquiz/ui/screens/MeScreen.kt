@@ -76,6 +76,8 @@ import com.yiqiu.shirohaquiz.ui.components.SegmentedSwitch
 import com.yiqiu.shirohaquiz.ui.components.SettingsGroup
 import com.yiqiu.shirohaquiz.ui.components.SettingsItem
 import com.yiqiu.shirohaquiz.ui.components.SettingsItemDivider
+import com.yiqiu.shirohaquiz.ui.components.SettingsSegmentedItem
+import com.yiqiu.shirohaquiz.ui.components.SettingsSwitchItem
 import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
@@ -269,63 +271,58 @@ fun DataManagementScreen(
             subtitle = "管理本地题库导入、导出、备份和清除。"
         )
 
-        GlassCard {
-            Text(
-                text = "题库与备份",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        SettingsGroup(
+            title = "题库与备份",
+            footer = statusText
+        ) {
+            SettingsItem(
+                title = "导入题库",
+                subtitle = "导入 ZIP / JSON 备份",
+                icon = Icons.Rounded.FileOpen,
+                showChevron = true,
+                onClick = {
+                    importBackupLauncher.launch(arrayOf("application/zip", "application/json", "text/*", "*/*"))
+                }
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DataActionTile(
-                    icon = Icons.Rounded.FileOpen,
-                    title = "导入题库",
-                    desc = "导入 ZIP / JSON",
-                    modifier = Modifier.weight(1f),
-                    onClick = { importBackupLauncher.launch(arrayOf("application/zip", "application/json", "text/*", "*/*")) }
-                )
-                DataActionTile(
-                    icon = Icons.Rounded.Description,
-                    title = "导出题库",
-                    desc = "多选导出",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
-                        showBankExportDialog = true
-                    }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DataActionTile(
-                    icon = Icons.Rounded.Save,
-                    title = "导出全部",
-                    desc = "完整备份",
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        pendingExportBytes = QuizRepository.exportFullBackupZip()
-                        createDocumentLauncher.launch("shiroha_full_backup_${backupTimeStamp()}.zip")
-                    }
-                )
-                DataActionTile(
-                    icon = Icons.Rounded.Delete,
-                    title = "清除数据",
-                    desc = "需二次确认",
-                    modifier = Modifier.weight(1f),
-                    warning = true,
-                    onClick = { showClearDialog = true }
-                )
-            }
-
-            statusText?.let { message ->
-                Spacer(Modifier.height(10.dp))
-                NoticeCard(text = message, warning = message.contains("失败") || message.contains("清除"))
-            }
+            SettingsItemDivider()
+            SettingsItem(
+                title = "导出题库",
+                subtitle = "多选题库单独导出",
+                icon = Icons.Rounded.Description,
+                showChevron = true,
+                onClick = {
+                    selectedBankIds = QuizRepository.banks.map { it.id }.toSet()
+                    showBankExportDialog = true
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "导出全部",
+                subtitle = "完整备份，含错题本与记忆曲线",
+                icon = Icons.Rounded.Save,
+                showChevron = true,
+                onClick = {
+                    pendingExportBytes = QuizRepository.exportFullBackupZip()
+                    createDocumentLauncher.launch("shiroha_full_backup_${backupTimeStamp()}.zip")
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "清除数据",
+                subtitle = "删除本地全部数据，需二次确认",
+                icon = Icons.Rounded.Delete,
+                onClick = { showClearDialog = true }
+            )
         }
-        GlassCard {
-            FeaturePlanStrip(icon = Icons.Rounded.CloudUpload, title = "云端备份", desc = "WebDAV 备份与恢复。", onClick = onOpenCloudBackup)
+
+        SettingsGroup(title = "云端") {
+            SettingsItem(
+                title = "云端备份",
+                subtitle = "WebDAV 备份与恢复",
+                icon = Icons.Rounded.CloudUpload,
+                showChevron = true,
+                onClick = onOpenCloudBackup
+            )
         }
         BackToSettingsButton(onBack = onBack)
     }
@@ -456,59 +453,17 @@ private fun BankExportDialog(
 }
 
 @Composable
-private fun DataActionTile(
-    icon: ImageVector,
-    title: String,
-    desc: String,
-    modifier: Modifier = Modifier,
-    warning: Boolean = false,
-    onClick: () -> Unit = {}
-) {
-    Surface(
-        modifier = modifier.shirohaNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = ShirohaColors.CardWhite68,
-        border = BorderStroke(ShirohaDimens.Hairline, if (warning) ShirohaColors.StateWarningSoft else ShirohaColors.LineSoft)
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (warning) ShirohaColors.IconWarning else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(21.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 fun AppearancePreferenceScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val darkTheme = QuizRepository.darkThemeEnabled
 
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Xl)
     ) {
         ShirohaHeader(
             kicker = "Appearance",
@@ -516,93 +471,76 @@ fun AppearancePreferenceScreen(
             subtitle = "管理主题、动画、插画和阅读显示。"
         )
 
-        GlassCard {
-            Text(
-                text = "外观设置",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        SettingsGroup(
+            title = "外观",
+            footer = "图标切换可能因桌面缓存延迟生效。"
+        ) {
+            SettingsSegmentedItem(
+                title = "主题",
+                subtitle = "跟随系统之外，也可手动固定深浅色。",
+                options = listOf("浅色", "深色"),
+                selectedIndex = if (darkTheme) 1 else 0,
+                onSelected = { index -> QuizRepository.setDarkThemeEnabled(context, index == 1) }
             )
-            Spacer(Modifier.height(12.dp))
-            ThemeChoiceRow(
-                darkThemeEnabled = QuizRepository.darkThemeEnabled,
-                onThemeChange = { enabled -> QuizRepository.setDarkThemeEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "卡片动画",
-                desc = "卡片淡入上移；设备卡顿时可关闭。",
+                subtitle = "卡片淡入上移；设备卡顿时可关闭。",
                 checked = QuizRepository.cardAnimationEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setCardAnimationEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "Shiroha 模式",
-                desc = "显示开屏图、页面插画和 Shiroha 图标。",
+                subtitle = "显示开屏图、页面插画和 Shiroha 图标。",
                 checked = QuizRepository.shirohaModeEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setShirohaModeEnabled(context, enabled) }
             )
             if (QuizRepository.shirohaModeEnabled) {
-                Spacer(Modifier.height(12.dp))
-                PreferenceSwitchRow(
+                SettingsItemDivider()
+                SettingsSwitchItem(
                     title = "启动开屏图",
-                    desc = "下次启动时显示学习主题开屏图。",
+                    subtitle = "下次启动时显示学习主题开屏图。",
                     checked = QuizRepository.startupSplashEnabled,
                     onCheckedChange = { enabled -> QuizRepository.setStartupSplashEnabled(context, enabled) }
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "平板侧边导航",
-                desc = "宽屏设备将底部导航移至左侧。",
+                subtitle = "宽屏设备将底部导航移至左侧。",
                 checked = QuizRepository.tabletSideNavigationEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setTabletSideNavigationEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "手机批注入口",
-                desc = "平板默认显示批注入口；手机需要时可手动开启。",
+                subtitle = "平板默认显示批注入口；手机需要时可手动开启。",
                 checked = QuizRepository.phoneInkAnnotationsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPhoneInkAnnotationsEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "图标切换可能因桌面缓存延迟生效。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
 
-
-
-
-        GlassCard {
-            Text(
-                text = "阅读显示",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            ReadingSizeChoiceRow(
+        SettingsGroup(title = "阅读显示") {
+            SettingsSegmentedItem(
                 title = "题干字号",
-                desc = "调整练习和考试的题干大小。",
-                currentMode = QuizRepository.questionFontSizeMode,
-                onSelect = { mode -> QuizRepository.setQuestionFontSizeMode(context, mode) }
+                subtitle = "调整练习和考试的题干大小。",
+                options = FONT_SIZE_LABELS,
+                selectedIndex = fontSizeIndex(QuizRepository.questionFontSizeMode),
+                onSelected = { index -> QuizRepository.setQuestionFontSizeMode(context, FONT_SIZE_MODES[index]) }
             )
-            Spacer(Modifier.height(14.dp))
-            ReadingSizeChoiceRow(
+            SettingsItemDivider()
+            SettingsSegmentedItem(
                 title = "选项字号",
-                desc = "调整练习和考试的选项大小。",
-                currentMode = QuizRepository.optionFontSizeMode,
-                onSelect = { mode -> QuizRepository.setOptionFontSizeMode(context, mode) }
+                subtitle = "调整练习和考试的选项大小。",
+                options = FONT_SIZE_LABELS,
+                selectedIndex = fontSizeIndex(QuizRepository.optionFontSizeMode),
+                onSelected = { index -> QuizRepository.setOptionFontSizeMode(context, FONT_SIZE_MODES[index]) }
             )
-            Spacer(Modifier.height(14.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "紧凑选项模式",
-                desc = "减少选项背景和间距，适合长题。",
+                subtitle = "减少选项背景和间距，适合长题。",
                 checked = QuizRepository.compactOptionsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setCompactOptionsEnabled(context, enabled) }
             )
@@ -612,50 +550,10 @@ fun AppearancePreferenceScreen(
     }
 }
 
+private val FONT_SIZE_MODES = listOf("small", "standard", "large")
+private val FONT_SIZE_LABELS = listOf("小", "标准", "大")
 
-
-@Composable
-private fun ReadingSizeChoiceRow(
-    title: String,
-    desc: String,
-    currentMode: String,
-    onSelect: (String) -> Unit
-) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = desc,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(Modifier.height(8.dp))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        listOf(
-            "small" to "小",
-            "standard" to "标准",
-            "large" to "大"
-        ).forEach { (mode, label) ->
-            ActionPillButton(
-                icon = Icons.Rounded.Tune,
-                text = label,
-                primary = currentMode == mode,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp),
-                fillWidthContent = true,
-                onClick = { onSelect(mode) }
-            )
-        }
-    }
-}
-
+private fun fontSizeIndex(mode: String): Int = FONT_SIZE_MODES.indexOf(mode).takeIf { it >= 0 } ?: 1
 
 @Composable
 fun WrongBookPreferenceScreen(
@@ -667,7 +565,7 @@ fun WrongBookPreferenceScreen(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Xl)
     ) {
         ShirohaHeader(
             kicker = "Wrong Book",
@@ -675,34 +573,22 @@ fun WrongBookPreferenceScreen(
             subtitle = "管理错题收录、掌握和智能复习。"
         )
 
-        WrongBookExplanationCard(
-            icon = Icons.AutoMirrored.Rounded.FactCheck,
-            title = "默认错题本逻辑",
-            paragraphs = listOf(
-                "练习、考试和错题复习中答错的题会自动收录，并累计答错、答对次数。",
-                "连续答对 2 次标记为已掌握；再次答错则回到未掌握。背题不计入，斩题不等于已掌握。"
-            )
-        )
-
-        GlassCard {
-            Text(
-                text = "错题练习面板",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(
+            title = "收录与掌握规则",
+            footer = "练习、考试和错题复习中答错的题自动收录；连续答对 2 次标记为已掌握，再次答错回到未掌握。背题不计入，斩题不等于已掌握。"
+        ) {
+            SettingsSwitchItem(
                 title = "错题练习高级设置",
-                desc = "开启后可筛选题型和题量；关闭后默认练习当前范围内全部可用错题。",
+                subtitle = "开启后可筛选题型和题量；关闭后默认练习当前范围内全部可用错题。",
                 checked = QuizRepository.wrongBookAdvancedReviewSettingsEnabled,
                 onCheckedChange = { enabled ->
                     QuizRepository.setWrongBookAdvancedReviewSettingsEnabled(context, enabled)
                 }
             )
-            Spacer(Modifier.height(10.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "记住错题本状态",
-                desc = "下次进入时恢复上次选择的范围、掌握筛选、题型、题量和排序。",
+                subtitle = "下次进入时恢复上次选择的范围、掌握筛选、题型、题量和排序。",
                 checked = QuizRepository.rememberWrongBookStateEnabled,
                 onCheckedChange = { enabled ->
                     QuizRepository.setRememberWrongBookStateEnabled(context, enabled)
@@ -710,75 +596,19 @@ fun WrongBookPreferenceScreen(
             )
         }
 
-        WrongBookExplanationCard(
-            icon = Icons.Rounded.AutoAwesome,
-            title = "智能复习逻辑",
-            paragraphs = listOf(
-                "根据答题表现安排今日复习：未掌握题更频繁，已掌握题逐步延长间隔。",
-                "再次答错会回到未掌握；首页待复习数量与错题本同步。"
-            )
-        )
-
-        GlassCard {
-            Text(
-                text = "错题智能复习",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(
+            title = "智能复习",
+            footer = "根据答题表现安排今日复习：未掌握题更频繁，已掌握题逐步延长间隔；再次答错会回到未掌握。首页待复习数量与错题本同步。"
+        ) {
+            SettingsSwitchItem(
                 title = "启用错题智能复习",
-                desc = "显示今日复习入口，并同步首页待复习数量。",
+                subtitle = "显示今日复习入口，并同步首页待复习数量。",
                 checked = QuizRepository.wrongBookSmartReviewEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setWrongBookSmartReviewEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "关闭后仍保留错题统计和掌握判定。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         BackToSettingsButton(onBack = onBack)
-    }
-}
-
-@Composable
-private fun WrongBookExplanationCard(
-    icon: ImageVector,
-    title: String,
-    paragraphs: List<String>
-) {
-    GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(26.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            paragraphs.forEach { paragraph ->
-                Text(
-                    text = paragraph,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
     }
 }
 
@@ -791,12 +621,13 @@ fun PracticePreferenceScreen(
     var defaultBatchSizeText by remember(QuizRepository.preferredPracticeBatchCustomSize) {
         mutableStateOf(QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString())
     }
+    val batchMode = QuizRepository.preferredPracticeBatchSizeMode
 
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
             .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Xl)
     ) {
         ShirohaHeader(
             kicker = "Practice",
@@ -804,255 +635,167 @@ fun PracticePreferenceScreen(
             subtitle = "分别管理综合交互、练习方式与考试体验。"
         )
 
-        GlassCard {
-            Text(
-                text = "综合体验",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(title = "综合体验") {
+            SettingsSwitchItem(
                 title = "启用滑动切题",
-                desc = "练习和考试中左滑下一题，右滑上一题。",
+                subtitle = "练习和考试中左滑下一题，右滑上一题。",
                 checked = QuizRepository.swipeNavigationEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setSwipeNavigationEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "读屏辅助优化",
-                desc = "为 TalkBack 等屏幕阅读器优化选项状态、答题结果和切题提示。",
+                subtitle = "为 TalkBack 等屏幕阅读器优化选项状态、答题结果和切题提示。",
                 checked = QuizRepository.screenReaderAssistEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setScreenReaderAssistEnabled(context, enabled) }
             )
         }
 
-        GlassCard {
-            Text(
-                text = "练习方式",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(
+            title = "练习方式",
+            footer = "批量做题按组提交，每组题数可固定或自定义。"
+        ) {
+            SettingsSwitchItem(
                 title = "记住上次练习设置",
-                desc = "恢复上次题量、题型、组题和答题方式。",
+                subtitle = "恢复上次题量、题型、组题和答题方式。",
                 checked = QuizRepository.rememberPracticeSettingsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setRememberPracticeSettingsEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "随机练习优先未做题",
-                desc = "随机组题时优先抽取尚未练习过的题；数量不足时再从已做题中随机补足。",
+                subtitle = "随机组题时优先抽取尚未练习过的题；数量不足时再从已做题中随机补足。",
                 checked = QuizRepository.practicePreferUnseenEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticePreferUnseenEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "练习页答题方式切换",
-                desc = "练习页显示答题方式和每组题数设置。",
+                subtitle = "练习页显示答题方式和每组题数设置。",
                 checked = QuizRepository.practiceInlineAnswerSettingsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeInlineAnswerSettingsEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "默认答题方式",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
+            SettingsItemDivider()
+            SettingsSegmentedItem(
+                title = "默认答题方式",
+                options = listOf("即时反馈", "批量做题"),
+                selectedIndex = if (QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_BATCH) 1 else 0,
+                onSelected = { index ->
+                    QuizRepository.setPreferredPracticeMode(
+                        context,
+                        if (index == 1) QuizRepository.PRACTICE_MODE_BATCH else QuizRepository.PRACTICE_MODE_INSTANT
+                    )
+                }
             )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.AutoStories,
-                    text = "即时反馈",
-                    primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_INSTANT) }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Description,
-                    text = "批量做题",
-                    primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_BATCH) }
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "默认每组题数",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.AutoStories,
-                    text = "10题",
-                    primary = QuizRepository.preferredPracticeBatchSizeMode == "10",
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "10") }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Description,
-                    text = "20题",
-                    primary = QuizRepository.preferredPracticeBatchSizeMode == "20",
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "20") }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Settings,
-                    text = "自定义",
-                    primary = QuizRepository.preferredPracticeBatchSizeMode == "custom",
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = {
-                        defaultBatchSizeText = QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString()
-                        showDefaultBatchSizeDialog = true
+            SettingsItemDivider()
+            SettingsSegmentedItem(
+                title = "默认每组题数",
+                subtitle = "自定义可直接输入 1-999。",
+                options = listOf("10", "20", "自定义"),
+                selectedIndex = when (batchMode) {
+                    "10" -> 0
+                    "20" -> 1
+                    else -> 2
+                },
+                onSelected = { index ->
+                    when (index) {
+                        0 -> QuizRepository.setPreferredPracticeBatchSize(context, "10")
+                        1 -> QuizRepository.setPreferredPracticeBatchSize(context, "20")
+                        else -> {
+                            defaultBatchSizeText =
+                                QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString()
+                            showDefaultBatchSizeDialog = true
+                        }
                     }
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "每组统一提交。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "练习打乱选项",
-                desc = "只打乱选项内容，字母和原始答案不变。",
+                subtitle = "只打乱选项内容，字母和原始答案不变。",
                 checked = QuizRepository.practiceOptionShuffleEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeOptionShuffleEnabled(context, enabled) }
             )
         }
 
-        GlassCard {
-            Text(
-                text = "练习交互",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(title = "练习交互") {
+            SettingsSwitchItem(
                 title = "选择后立即判题",
-                desc = "仅即时练习：单选、判断选后立即判题。",
+                subtitle = "仅即时练习：单选、判断选后立即判题。",
                 checked = QuizRepository.practiceAutoSubmitEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeAutoSubmitEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "答对后自动下一题",
-                desc = "即时练习答对自动切题，答错停留。",
+                subtitle = "即时练习答对自动切题，答错停留。",
                 checked = QuizRepository.practiceAutoNextEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeAutoNextEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "批量做题自动切题",
-                desc = "单选、判断选后进入本组下一题，不判题、不提交。",
+                subtitle = "单选、判断选后进入本组下一题，不判题、不提交。",
                 checked = QuizRepository.practiceBatchAutoNextEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeBatchAutoNextEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "限制练习下一题",
-                desc = "提交答案或查看解析后才能切题。",
+                subtitle = "提交答案或查看解析后才能切题。",
                 checked = QuizRepository.practiceNextRequiresResult,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeNextRequiresResult(context, enabled) }
             )
         }
 
-        GlassCard {
-            Text(
-                text = "练习辅助",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(title = "练习辅助") {
+            SettingsSwitchItem(
                 title = "背题模式",
-                desc = "直接显示答案与解析，不提交、不计成绩或错题。",
+                subtitle = "直接显示答案与解析，不提交、不计成绩或错题。",
                 checked = QuizRepository.practiceReciteModeEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeReciteModeEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "斩题功能",
-                desc = "显示斩题按钮，将已掌握题移出后续练习。",
+                subtitle = "显示斩题按钮，将已掌握题移出后续练习。",
                 checked = QuizRepository.practiceSlashEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeSlashEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "题目快速编辑",
-                desc = "练习时可直接编辑当前题目。",
+                subtitle = "练习时可直接编辑当前题目。",
                 checked = QuizRepository.practiceQuickEditEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeQuickEditEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "无答案题使用 AI 临时参考",
-                desc = "练习题缺少题库答案时，提交后临时请求 AI 作为本次判题参考；不会写回题库。请求可能耗时并消耗接口额度。",
+                subtitle = "缺答案时提交后临时请求 AI 判题参考，不写回题库；可能耗时并消耗接口额度。",
                 checked = QuizRepository.aiMissingAnswerReferenceEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setAiMissingAnswerReferenceEnabled(context, enabled) }
             )
         }
 
-        GlassCard {
-            Text(
-                text = "考试体验",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+        SettingsGroup(title = "考试体验") {
+            SettingsSwitchItem(
                 title = "记住上次考试设置",
-                desc = "恢复上次题量、时长和组题方式。",
+                subtitle = "恢复上次题量、时长和组题方式。",
                 checked = QuizRepository.rememberExamSettingsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setRememberExamSettingsEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "考试打乱选项",
-                desc = "只打乱选项内容，字母、答案和记录不变。",
+                subtitle = "只打乱选项内容，字母、答案和记录不变。",
                 checked = QuizRepository.examOptionShuffleEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setExamOptionShuffleEnabled(context, enabled) }
             )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
+            SettingsItemDivider()
+            SettingsSwitchItem(
                 title = "考试自动切题",
-                desc = "单选、判断选后进入下一题；最后一题不会自动交卷。",
+                subtitle = "单选、判断选后进入下一题；最后一题不会自动交卷。",
                 checked = QuizRepository.examAutoNextEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setExamAutoNextEnabled(context, enabled) }
             )
@@ -1093,8 +836,6 @@ fun PracticePreferenceScreen(
         )
     }
 }
-
-
 @Composable
 fun AiSettingsScreen(
     onBack: () -> Unit
@@ -1608,46 +1349,6 @@ private fun PreferenceSwitchRow(
         )
     }
 }
-
-@Composable
-private fun FeaturePlanStrip(
-    icon: ImageVector,
-    title: String,
-    desc: String,
-    onClick: () -> Unit = {}
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shirohaNoRippleClickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(26.dp)
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
 
 @Composable
 private fun BackToSettingsButton(

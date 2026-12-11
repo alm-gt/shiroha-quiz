@@ -3,6 +3,8 @@ package com.yiqiu.shirohaquiz.ui.text
 import android.content.Context
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,9 +19,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -38,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
@@ -210,7 +215,20 @@ private fun MathWebText(
             } else {
                 Modifier.fillMaxWidth()
             }
-            Box(webViewport) {
+            // WebView 本身不吃触摸事件；这里仍显式接管横向拖拽，
+            // 把位移交给 Compose 的 scrollState，彻底断掉嵌套滚动的手势竞争。
+            val scrollScope = rememberCoroutineScope()
+            val gestureGate = if (overflowWidth != null) {
+                Modifier.pointerInput(overflowWidth) {
+                    detectHorizontalDragGestures { change, dragAmount ->
+                        change.consume()
+                        scrollScope.launch { scrollState.scrollBy(-dragAmount) }
+                    }
+                }
+            } else {
+                Modifier
+            }
+            Box(webViewport.then(gestureGate)) {
                 AndroidView(
                     factory = { ctx -> MathTextContainer(ctx) },
                     update = { container ->

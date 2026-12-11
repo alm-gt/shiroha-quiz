@@ -44,7 +44,7 @@ class PracticeSetupLayoutTest {
         assertChapterSetupFits(
             QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
             QuizRepository.PRACTICE_MODE_BATCH,
-            listOf("起点", "每组", "选后自动切题")
+            listOf("顺序刷题 · 批量做题", "起点", "每组")
         )
     }
 
@@ -52,7 +52,7 @@ class PracticeSetupLayoutTest {
         assertChapterSetupFits(
             QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT,
-            listOf("优先未做题", "选后立即判题", "答对后自动下一题")
+            listOf("随机抽题 · 即时反馈")
         )
     }
 
@@ -115,19 +115,21 @@ class PracticeSetupLayoutTest {
             val visible = all.filter { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom <= height }
                 .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
                 .map { it.text }
-            for (label in listOf("切换考试", "开始练习", "顺序刷题", "随机抽题", "即时反馈", "批量做题", "背题",
+            for (label in listOf("切换考试", "开始练习", "练习设置",
                 "题型", "题量", "章节范围", "第二章 极限与连续") + modeLabels) {
                 assertTrue("缺少可见入口：$label，实际文案：$visible", visible.any { label in it })
             }
-            if (practiceMode == QuizRepository.PRACTICE_MODE_BATCH) {
-                assertTrue("批量做题不展示即时判题开关", visible.none { "选后立即判题" in it })
-                val autoNextSwitch = all.single { node ->
-                    node.config.getOrNull(SemanticsActions.OnClick) != null &&
-                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "选后自动切题" }
-                }
-                assertTrue(autoNextSwitch.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
-                assertTrue(QuizRepository.practiceBatchAutoNextEnabled)
-            }
+            // 出题顺序 / 答题方式 / 自动切题等细项已收进「练习设置」抽屉，
+            // 主面板只保留摘要行，因此这里校验页面级不变量：
+            // 1) 抽屉外不再出现会被误触的开关文案；2) 摘要行与当前模式一致。
+            assertTrue("抽屉外不展示即时判题开关", visible.none { "选后立即判题" in it })
+            assertTrue("抽屉外不展示自动切题开关", visible.none { "选后自动切题" in it })
+            assertTrue("应有可点开的练习设置入口", all.any { node ->
+                node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { "练习设置" in it.text }
+            })
+            val expectsBatch = practiceMode == QuizRepository.PRACTICE_MODE_BATCH
+            assertTrue("摘要行应反映当前答题方式", visible.any { (if (expectsBatch) "批量做题" else "即时反馈") in it })
         } finally {
             composeView.disposeComposition()
             recomposer.cancel()

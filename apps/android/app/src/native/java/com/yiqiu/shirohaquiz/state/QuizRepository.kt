@@ -49,7 +49,16 @@ data class QuizBank(
     val name: String,
     val questions: List<Question>,
     val groupName: String = DEFAULT_BANK_GROUP_NAME,
-    val chapters: List<BankChapter> = emptyList()
+    val chapters: List<BankChapter> = emptyList(),
+    /** 所在文件夹；null 表示根目录。与 [groupName] 的“练习范围分组”是两套正交概念。 */
+    val folderId: String? = null
+)
+
+/** 题库文件夹：parentId 为 null 表示根目录，支持任意层级。 */
+data class QuizFolder(
+    val id: String,
+    val name: String,
+    val parentId: String? = null
 )
 
 data class ExamSummary(
@@ -188,6 +197,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_SCOPE_VALUE = "practice_scope_value"
     private const val KEY_WRONG_BOOK = "wrong_book"
     private const val KEY_FSRS_STATES = "fsrs_states"
+    private const val KEY_FOLDERS = "quiz_folders"
     private const val KEY_SLASHED_QUESTIONS = "slashed_questions"
     private const val KEY_FAVORITE_QUESTIONS = "favorite_questions"
     private const val KEY_STUDY_RECORDS = "study_records"
@@ -260,6 +270,8 @@ object QuizRepository {
 
     val banks = mutableStateListOf<QuizBank>()
     val wrongBook = mutableStateListOf<WrongQuestionEntry>()
+
+    val folders = mutableStateListOf<QuizFolder>()
 
     /** FSRS 每道题的记忆参数，按 "bankId::questionId" 索引，随错题本一起持久化。 */
     private val fsrsStates = mutableMapOf<String, FsrsCardState>()
@@ -469,6 +481,7 @@ object QuizRepository {
             parseWrongBookJson(prefs.getString(KEY_WRONG_BOOK, null))
         }.getOrDefault(emptyList())
         runCatching { parseFsrsStatesJson(prefs.getString(KEY_FSRS_STATES, null)) }
+        runCatching { parseFoldersJson(prefs.getString(KEY_FOLDERS, null)) }
         val restoredSlashedQuestions = runCatching {
             parseSlashedQuestionsJson(prefs.getString(KEY_SLASHED_QUESTIONS, null))
         }.getOrDefault(emptyList())
@@ -3114,7 +3127,7 @@ object QuizRepository {
 
     private val contentPreferenceKeys = listOf(
         KEY_BANKS, KEY_ACTIVE_BANK_ID, KEY_WRONG_BOOK, KEY_SLASHED_QUESTIONS,
-        KEY_FAVORITE_QUESTIONS, KEY_STUDY_RECORDS
+        KEY_FAVORITE_QUESTIONS, KEY_STUDY_RECORDS, KEY_FSRS_STATES, KEY_FOLDERS
     )
 
     private data class BackupContent(
@@ -3123,7 +3136,11 @@ object QuizRepository {
         val favorites: List<FavoriteQuestionEntry>,
         val records: List<StudyRecord>,
         val slashed: List<SlashedQuestionEntry>,
-        val activeBankId: String?
+        val activeBankId: String?,
+        /** 备份里的 FSRS 记忆参数 JSON；null 表示备份未携带（旧备份）。 */
+        val fsrsJson: String? = null,
+        /** 备份里的题库文件夹 JSON。 */
+        val foldersJson: String? = null
     )
 
     private data class ValidatedBackup(
@@ -3134,7 +3151,8 @@ object QuizRepository {
 
     private fun currentBackupContent() = BackupContent(
         banks.toList(), wrongBook.toList(), favoriteQuestions.toList(), studyRecords.toList(),
-        slashedQuestions.toList(), activeBankId
+        slashedQuestions.toList(), activeBankId,
+        fsrsJson = fsrsStatesJson(), foldersJson = foldersToJson(folders)
     )
 
     // These session metadata fields are not Compose state, so snapshot abort cannot restore them.
@@ -3160,7 +3178,10 @@ object QuizRepository {
         KEY_WRONG_BOOK to wrongBookToJson(content.wrong),
         KEY_SLASHED_QUESTIONS to slashedQuestionsToJson(content.slashed),
         KEY_FAVORITE_QUESTIONS to favoriteQuestionsToJson(content.favorites),
-        KEY_STUDY_RECORDS to studyRecordsToJson(content.records)
+        KEY_STUDY_RECORDS to studyRecordsToJson(content.records),
+        // 旧备份没有携带 FSRS/文件夹时，保留当前值而不是清空，避免换机后记忆曲线归零。
+        KEY_FSRS_STATES to (content.fsrsJson ?: fsrsStatesJson()),
+        KEY_FOLDERS to (content.foldersJson ?: foldersToJson(folders))
     )
 
     private fun writeContentPreferences(context: Context, values: Map<String, String?>): Boolean {
@@ -3184,6 +3205,24 @@ object QuizRepository {
         slashedQuestions.clear()
         slashedQuestions.addAll(content.slashed)
         activeBankId = content.activeBankId
+        if (content.foldersJson != null) {
+            runCatching { parseFoldersJson(content.foldersJson) }
+        }
+        if (content.fsrsJson != null) {
+            fsrsStates.clear()
+            runCatching { parseFsrsStatesJson(content.fsrsJson) }
+        }
+        repairOrphanFolderLinks()
+        activeBankId = activeBankId?.takeIf { id -> banks.any { it.id == id } } ?: banks.firstOrNull()?.id
+    }
+
+    /** 恢复后清理指向已不存在文件夹的题库，避免题库在树里不可见。 */
+    private fun repairOrphanFolderLinks() {
+        val ids = folders.map { it.id }.toSet()
+        for (i in banks.indices) {
+            val folderId = banks[i].folderId
+            if (folderId != null && folderId !in ids) banks[i] = banks[i].copy(folderId = null)
+        }
     }
 
     private fun recoverPendingCloudRestore(context: Context) {
@@ -3517,8 +3556,11 @@ object QuizRepository {
             }
             val repairedBanks = parsedBanks.map { repairs.getValue(it.id).bank }
             require(sanitizeSlashedEntries(repairedSlashed, repairedBanks).size == slashed.size) { "Slashed state would be discarded" }
+            val fsrsJson = root.optJSONObject("fsrsStates")?.toString()
+            val foldersJson = root.optJSONArray("folders")?.toString()
             val content = BackupContent(repairedBanks, repairedWrong, repairedFavorites, repairedRecords, repairedSlashed,
-                root.optString("activeBankId").takeIf { it in bankIds } ?: repairedBanks.firstOrNull()?.id)
+                root.optString("activeBankId").takeIf { it in bankIds } ?: repairedBanks.firstOrNull()?.id,
+                fsrsJson = fsrsJson, foldersJson = foldersJson)
             val assets = entries.filterKeys { it.startsWith("assets/") }
             contentQuestions(content).forEach { validateBackupQuestionAssets(it, assets) }
             val sourceVersion = listOf("schemaVersion", "version").firstOrNull { root.has(it) && !root.isNull(it) }
@@ -4124,6 +4166,8 @@ object QuizRepository {
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeBankId", activeBankId)
         root.put("banks", JSONArray(banksToJson(selectedBanks, assetMapping)))
+        root.put("folders", JSONArray(foldersToJson(folders)))
+        root.put("fsrsStates", JSONObject(fsrsStatesJson()))
         if (includeWrongBook) root.put("wrongBook", JSONArray(wrongBookToJson(wrongBook, assetMapping)))
         if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(slashedQuestionsToJson(slashedQuestions)))
         if (includeFavorites) root.put("favoriteQuestions", JSONArray(favoriteQuestionsToJson(favoriteQuestions, assetMapping)))
@@ -4189,6 +4233,83 @@ object QuizRepository {
         return fallback
     }
 
+    /**
+     * 还原备份里的文件夹树：按层级从根往下建，同名同父的目录复用已有节点。
+     * 题库 id 会被重写成新 id，因此用 [idMap] 之外的 folderId 映射单独处理。
+     */
+    private fun importFolderTreeFrom(root: JSONObject) {
+        val array = runCatching { root.optJSONArray("folders") }.getOrNull() ?: return
+        if (array.length() == 0) return
+        val parsed = mutableListOf<QuizFolder>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val rawId = item.optString("id").trim()
+            if (rawId.isBlank()) continue
+            parsed += QuizFolder(
+                id = rawId,
+                name = item.optString("name").trim().ifBlank { "未命名文件夹" },
+                // org.json 的 optString 会把 JSONObject.NULL 读成字符串 "null"，必须显式过滤。
+                parentId = item.optString("parentId").trim()
+                    .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            )
+        }
+        if (parsed.isEmpty()) return
+        val folderIdMap = mutableMapOf<String, String>()
+        var pending: List<QuizFolder> = parsed
+        var guard = 0
+        while (pending.isNotEmpty() && guard++ <= parsed.size) {
+            val (ready, rest) = pending.partition { it.parentId == null || it.parentId in folderIdMap }
+            if (ready.isEmpty()) break
+            ready.forEach { folder ->
+                val mappedParent = folder.parentId?.let { folderIdMap[it] }
+                val existing = folders.firstOrNull { it.parentId == mappedParent && it.name == folder.name }
+                val mappedId = if (existing != null) {
+                    existing.id
+                } else {
+                    val created = "folder_${System.currentTimeMillis()}_${folders.size}"
+                    folders.add(QuizFolder(created, folder.name, mappedParent))
+                    created
+                }
+                folderIdMap[folder.id] = mappedId
+            }
+            pending = rest
+        }
+        if (folderIdMap.isEmpty()) return
+        for (i in banks.indices) {
+            val oldFolderId = banks[i].folderId ?: continue
+            val mapped = folderIdMap[oldFolderId] ?: continue
+            if (mapped != banks[i].folderId) banks[i] = banks[i].copy(folderId = mapped)
+        }
+    }
+
+    /** 把备份里的 FSRS 参数按新的题库 id 迁移过来，避免换机后记忆曲线归零。 */
+    private fun importFsrsStatesFrom(root: JSONObject, idMap: Map<String, String>) {
+        val obj = runCatching { root.optJSONObject("fsrsStates") }.getOrNull() ?: return
+        val keys = obj.keys()
+        var imported = 0
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val separator = key.lastIndexOf("::")
+            if (separator <= 0) continue
+            val oldBankId = key.substring(0, separator)
+            val questionId = key.substring(separator + 2)
+            val newBankId = idMap[oldBankId] ?: continue
+            val mappedBank = banks.firstOrNull { it.id == newBankId } ?: continue
+            if (mappedBank.questions.none { it.id == questionId }) continue
+            val item = obj.optJSONObject(key) ?: continue
+            fsrsStates["$newBankId::$questionId"] = FsrsCardState(
+                stability = if (item.isNull("stability")) null else item.optDouble("stability"),
+                difficulty = if (item.isNull("difficulty")) null else item.optDouble("difficulty"),
+                dueAt = item.optLong("dueAt", 0L),
+                lastReviewAt = if (item.isNull("lastReviewAt")) null else item.optLong("lastReviewAt"),
+                reps = item.optInt("reps", 0),
+                lapses = item.optInt("lapses", 0)
+            )
+            imported++
+        }
+        if (imported > 0) persistFsrsStates()
+    }
+
     private fun importBackupJsonInternal(
         context: Context,
         rawText: String,
@@ -4250,6 +4371,9 @@ object QuizRepository {
             )
         }
         banks.addAll(addedBanks)
+        // 备份里的文件夹树与 FSRS 记忆参数：题库 id 会被重写，这里同步做 id 映射后落地。
+        importFolderTreeFrom(canonicalStateRoot)
+        importFsrsStatesFrom(canonicalStateRoot, idMap)
         val importedActiveBankId = root.optString("activeBankId")
         val mappedActiveBankId = idMap[importedActiveBankId]
         if (mappedActiveBankId != null) activeBankId = mappedActiveBankId
@@ -4740,6 +4864,8 @@ object QuizRepository {
 
     internal fun resetForTesting() {
         banks.clear()
+        folders.clear()
+        fsrsStates.clear()
         wrongBook.clear()
         slashedQuestions.clear()
         favoriteQuestions.clear()
@@ -5499,20 +5625,9 @@ object QuizRepository {
 
     private fun persistFsrsStates() {
         val context = appContext ?: return
-        val json = JSONObject()
-        fsrsStates.forEach { (key, state) ->
-            json.put(key, JSONObject().apply {
-                put("stability", state.stability ?: JSONObject.NULL)
-                put("difficulty", state.difficulty ?: JSONObject.NULL)
-                put("dueAt", state.dueAt)
-                put("lastReviewAt", state.lastReviewAt ?: JSONObject.NULL)
-                put("reps", state.reps)
-                put("lapses", state.lapses)
-            })
-        }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_FSRS_STATES, json.toString())
+            .putString(KEY_FSRS_STATES, fsrsStatesJson())
             .apply()
     }
 
@@ -5881,11 +5996,143 @@ object QuizRepository {
         return if (this % 1.0 == 0.0) this.toInt().toString() else this.toString().trimEnd('0').trimEnd('.')
     }
 
+    private fun foldersToJson(items: List<QuizFolder>): String {
+        val array = JSONArray()
+        items.forEach { folder ->
+            array.put(JSONObject().apply {
+                put("id", folder.id)
+                put("name", folder.name)
+                put("parentId", folder.parentId ?: JSONObject.NULL)
+            })
+        }
+        return array.toString()
+    }
+
+    private fun parseFoldersJson(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return
+        val parsed = buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optString("id", "").trim()
+                val name = item.optString("name", "").trim()
+                if (id.isEmpty() || name.isEmpty()) continue
+                add(QuizFolder(
+                    id = id,
+                    name = name,
+                    parentId = item.optString("parentId", "").trim().ifBlank { null }
+                ))
+            }
+        }.distinctBy { it.id }
+        // 丢弃指向不存在父级的悬空节点，避免出现不可达的文件夹。
+        val ids = parsed.map { it.id }.toSet()
+        folders.clear()
+        folders.addAll(parsed.map { folder ->
+            if (folder.parentId != null && folder.parentId !in ids) folder.copy(parentId = null) else folder
+        })
+    }
+
+    fun fsrsStatesJson(): String {
+        val json = JSONObject()
+        fsrsStates.forEach { (key, state) ->
+            json.put(key, JSONObject().apply {
+                put("stability", state.stability ?: JSONObject.NULL)
+                put("difficulty", state.difficulty ?: JSONObject.NULL)
+                put("dueAt", state.dueAt)
+                put("lastReviewAt", state.lastReviewAt ?: JSONObject.NULL)
+                put("reps", state.reps)
+                put("lapses", state.lapses)
+            })
+        }
+        return json.toString()
+    }
+
+    /** 当前文件夹的直接子文件夹。 */
+    fun foldersIn(parentId: String?): List<QuizFolder> =
+        folders.filter { it.parentId == parentId }.sortedBy { it.name }
+
+    /** 当前文件夹的直接子题库。 */
+    fun banksInFolder(folderId: String?): List<QuizBank> =
+        banks.filter { it.folderId == folderId }.sortedBy { it.name }
+
+    /** 从根到目标文件夹的路径，用于面包屑导航。 */
+    fun folderPath(folderId: String?): List<QuizFolder> {
+        if (folderId == null) return emptyList()
+        val result = mutableListOf<QuizFolder>()
+        var cursor = folders.firstOrNull { it.id == folderId }
+        var guard = 0
+        while (cursor != null && guard < 64) {
+            result.add(0, cursor)
+            cursor = cursor.parentId?.let { parent -> folders.firstOrNull { it.id == parent } }
+            guard++
+        }
+        return result
+    }
+
+    fun createFolder(context: Context, name: String, parentId: String?): String? {
+        appContext = context.applicationContext
+        val clean = name.trim().ifBlank { "新建文件夹" }.take(40)
+        val duplicate = folders.any { it.parentId == parentId && it.name == clean }
+        if (duplicate) return null
+        val folder = QuizFolder(id = UUID.randomUUID().toString(), name = clean, parentId = parentId)
+        folders.add(folder)
+        persist()
+        return folder.id
+    }
+
+    fun renameFolder(context: Context, folderId: String, newName: String): Boolean {
+        appContext = context.applicationContext
+        val index = folders.indexOfFirst { it.id == folderId }
+        if (index < 0) return false
+        val clean = newName.trim().ifBlank { return false }.take(40)
+        val current = folders[index]
+        if (folders.any { it.id != folderId && it.parentId == current.parentId && it.name == clean }) return false
+        folders[index] = current.copy(name = clean)
+        persist()
+        return true
+    }
+
+    /** 删除文件夹：子文件夹与题库上移到父级，不连带删除题库内容。 */
+    fun deleteFolder(context: Context, folderId: String) {
+        appContext = context.applicationContext
+        val target = folders.firstOrNull { it.id == folderId } ?: return
+        val parent = target.parentId
+        folders.removeAll { it.id == folderId }
+        for (i in folders.indices) {
+            if (folders[i].parentId == folderId) folders[i] = folders[i].copy(parentId = parent)
+        }
+        for (i in banks.indices) {
+            if (banks[i].folderId == folderId) banks[i] = banks[i].copy(folderId = parent)
+        }
+        persist()
+    }
+
+    fun moveBankToFolder(context: Context, bankId: String, folderId: String?, newName: String? = null) {
+        appContext = context.applicationContext
+        val index = banks.indexOfFirst { it.id == bankId }
+        if (index < 0) return
+        val current = banks[index]
+        val cleanName = (newName ?: current.name).trim().ifBlank { current.name }
+        banks[index] = current.copy(folderId = folderId, name = cleanName)
+        val renamed = cleanName != current.name
+        if (renamed) {
+            for (i in wrongBook.indices) {
+                if (wrongBook[i].bankId == bankId) wrongBook[i] = wrongBook[i].copy(bankName = cleanName)
+            }
+            for (i in favoriteQuestions.indices) {
+                if (favoriteQuestions[i].bankId == bankId) favoriteQuestions[i] = favoriteQuestions[i].copy(bankName = cleanName)
+            }
+        }
+        persist()
+    }
+
     private fun persist() {
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putString(KEY_BANKS, banksToJson(banks))
+            .putString(KEY_FOLDERS, foldersToJson(folders))
+            .putString(KEY_FSRS_STATES, fsrsStatesJson())
             .putString(KEY_ACTIVE_BANK_ID, activeBankId)
             .putString(KEY_PRACTICE_SCOPE_TYPE, practiceScopeType)
             .putString(KEY_PRACTICE_SCOPE_VALUE, practiceScopeValue)
@@ -5966,6 +6213,7 @@ object QuizRepository {
             bankJson.put("id", bank.id)
             bankJson.put("name", bank.name)
             bankJson.put("groupName", normalizeBankGroupName(bank.groupName))
+            bank.folderId?.takeIf { it.isNotBlank() }?.let { bankJson.put("folderId", it) }
             if (bank.chapters.isNotEmpty()) {
                 bankJson.put("chapters", JSONArray().also { chapters ->
                     bank.chapters.forEach { chapter ->
@@ -6097,7 +6345,8 @@ object QuizRepository {
                         name = bankJson.optString("name"),
                         questions = parseQuestionsArray(bankJson.optJSONArray("questions")),
                         groupName = normalizeBankGroupName(bankJson.optString("groupName", DEFAULT_BANK_GROUP_NAME)),
-                        chapters = readBankChapters(bankJson)
+                        chapters = readBankChapters(bankJson),
+                        folderId = bankJson.optString("folderId", "").trim().ifBlank { null }
                     )
                 )
             }

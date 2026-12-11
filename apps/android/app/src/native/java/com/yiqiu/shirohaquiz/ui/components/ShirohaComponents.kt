@@ -635,34 +635,37 @@ fun EmptyStateIllustration(
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null
 ) {
-    GlassCard(modifier = modifier) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Md)
-        ) {
-            if (QuizRepository.shirohaModeEnabled) {
-                Image(
-                    painter = painterResource(imageRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(ShirohaDimens.EmptyStateImageSize)
-                        .alpha(0.9f),
-                    contentScale = ContentScale.Fit
-                )
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
+    // 空状态不再套卡片：整页居中，图标 + 标题 + 说明 + 操作直接融入背景。
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = ShirohaSpacing.Xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Md)
+    ) {
+        if (QuizRepository.shirohaModeEnabled) {
+            Image(
+                painter = painterResource(imageRes),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(ShirohaDimens.EmptyStateImageSize)
+                    .alpha(0.9f),
+                contentScale = ContentScale.Fit
             )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            action?.invoke()
         }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        action?.invoke()
     }
 }
 
