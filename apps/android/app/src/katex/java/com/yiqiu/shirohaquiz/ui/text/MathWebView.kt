@@ -62,10 +62,11 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         isHorizontalScrollBarEnabled = false
         // 禁止 WebView 参与嵌套滚动，横向滚动统一由 Compose 的 scrollState 驱动。
         isNestedScrollingEnabled = false
-        isFocusable = false
-        isFocusableInTouchMode = false
+        // 长按取词要求可聚焦、可长按；触摸默认仍然全部交还 Compose（见 onTouchEvent）。
+        isFocusable = true
+        isFocusableInTouchMode = true
         isClickable = false
-        isLongClickable = false
+        isLongClickable = true
         isHapticFeedbackEnabled = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
 
@@ -180,15 +181,65 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         return mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json")
     }
 
-    /** 只渲染，不消费触摸：手势必须回到 Compose，避免抢走滚动与选项点击。 */
-    override fun onTouchEvent(event: MotionEvent): Boolean = false
+    /**
+     * 是否处于「文本选择模式」。
+     *
+     * 平时 WebView 完全不碰触摸：事件全部回到 Compose，LazyColumn 滚动与选项点击不受影响。
+     * 只有 Compose 侧识别出**长按**并调用 [beginTextSelection] 之后，WebView 才开始接收触摸，
+     * 用来拖动系统给出的选择手柄；手指抬起即退出该模式，下一次触摸重新交还 Compose。
+     */
+    @Volatile
+    private var textSelectionMode = false
 
-    /** 连事件分发都不参与，确保 ViewGroup 不会把 WebView 当作触摸目标。 */
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean = false
+    /** 由 Compose 在识别到长按后调用：进入选择模式并就地触发系统长按选词。 */
+    fun beginTextSelection(x: Float, y: Float): Boolean {
+        textSelectionMode = true
+        requestFocus()
+        return runCatching { performLongClick(x, y) }.getOrDefault(false)
+    }
+
+    fun endTextSelection() {
+        textSelectionMode = false
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!textSelectionMode) return false
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            textSelectionMode = false
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+        if (textSelectionMode) super.dispatchTouchEvent(event) else false
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         flushPending()
+    }
+
+    /** 是否允许「脱离窗口」渲染（预取专用）。 */
+    private var detachedRenderAllowed = false
+
+    /**
+     * 预热：只把 KaTeX 页面与字体加载进 WebView，不渲染任何文本。
+     * 取用时 `pageReady` 已经为 true，第一次 [render] 只需一次 `evaluateJavascript`，省掉整页加载。
+     */
+    fun preparePage() {
+        if (isDisposed || loadRequested) return
+        loadRequested = true
+        runCatching { loadUrl(PAGE_URL) }.onFailure { fail("failed to preload math page", it) }
+    }
+
+    /**
+     * 预取渲染：允许在没有 attach 到窗口的情况下跑 JS 并回传高度。
+     *
+     * 屏幕外的预取视图不会真正上屏，Chromium 仍然会完成布局与 KaTeX 排版，
+     * `getBoundingClientRect` 拿到的高度可以直接复用到展示位。
+     */
+    fun renderDetached(script: String, generation: Int, callback: (MathRenderResult?) -> Unit) {
+        detachedRenderAllowed = true
+        render(script, generation, callback)
     }
 
     fun render(script: String, generation: Int, callback: (MathRenderResult?) -> Unit) {
@@ -216,7 +267,7 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
 
     private fun flushPending() {
         val script = pendingScript ?: return
-        if (!pageReady || !isAttachedToWindow) return
+        if (!pageReady || (!isAttachedToWindow && !detachedRenderAllowed)) return
         val generation = pendingGeneration
         pendingScript = null
         runCatching {
@@ -268,6 +319,8 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
     /** 归还到复用池之前调用：清空页面内容，避免下一个使用位置先闪出旧公式。 */
     fun prepareForReuse() {
         resetRender()
+        endTextSelection()
+        clearFocus()
         if (pageReady) {
             runCatching {
                 evaluateJavascript("document.getElementById('root').textContent='';", null)

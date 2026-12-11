@@ -66,6 +66,26 @@ internal object MathWebViewPool {
         trimOverflow()
     }
 
+    /**
+     * 预热：在启动/进入刷题页时就把 [MathRenderSettings.maxIdleWebViews] 个实例连页面一起准备好。
+     *
+     * 真正耗时的不是 `loadUrl` 本身，而是 KaTeX 的 CSS/font 解析与首次布局；
+     * 预热过的实例取出来即可直接注入脚本。
+     */
+    fun prewarm(context: Context, count: Int = MathRenderSettings.maxIdleWebViews) {
+        if (creationFailed) return
+        val target = count.coerceIn(1, 4)
+        while (idle.size < target) {
+            val view = MathWebView.create(context)
+            if (view == null) {
+                creationFailed = true
+                return
+            }
+            view.preparePage()
+            idle.addLast(view)
+        }
+    }
+
     private fun trimOverflow() {
         while (idle.size > MathRenderSettings.maxIdleWebViews) {
             idle.removeFirst().dispose()

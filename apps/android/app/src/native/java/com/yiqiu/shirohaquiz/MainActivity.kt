@@ -56,6 +56,8 @@ class MainActivity : ComponentActivity() {
         com.yiqiu.shirohaquiz.sync.webdav.WebDavAutoBackup.schedule(applicationContext)
         // 冷启动差分对账：本地 Room 数据先渲染，网络在后台跑，3 秒超时即放弃。
         com.yiqiu.shirohaquiz.sync.webdav.sync.WebDavColdStartSync.trigger(applicationContext)
+        // 公式引擎预热：把 KaTeX 页面与字体提前加载进复用池，首屏含公式的题目即可直接注入。
+        runCatching { com.yiqiu.shirohaquiz.ui.text.MathWebViewPool.prewarm(applicationContext) }
         LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
         applyStatusBarTheme(QuizRepository.darkThemeEnabled)
         setContent {

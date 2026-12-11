@@ -138,6 +138,7 @@ import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
 import com.yiqiu.shirohaquiz.ui.components.StatusChip
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import com.yiqiu.shirohaquiz.ui.components.MathText
+import com.yiqiu.shirohaquiz.ui.components.MathTextPrefetch
 import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -163,6 +164,8 @@ fun PracticeScreen(
             QuizRepository.setPracticeBankScope(context, bankId)
         }
     }
+    // 进入刷题页再预热一次（启动时可能因内存压力被系统回收过实例）
+    LaunchedEffect(Unit) { runCatching { com.yiqiu.shirohaquiz.ui.text.MathWebViewPool.prewarm(context) } }
     val scopedBank = QuizRepository.currentPracticeScopeBanks().singleOrNull()
     val chapterBank = scopedBank?.takeUnless { QuizRepository.isGroupPracticeScope() }
         ?.takeIf { it.chapters.isNotEmpty() || chapterSelection?.bankId == it.id }
@@ -182,6 +185,14 @@ fun PracticeScreen(
     }
     val practiceQuestions = QuizRepository.activePracticeQuestions()
     val question = QuizRepository.currentPracticeQuestion()
+
+    // 切题预取：当前题 N 显示时就把 N+1 的题干/解析预先排版好（深度 1，离开即取消）
+    val prefetchNextTexts = remember(question?.number, question?.id, practiceQuestions.size) {
+        val index = practiceQuestions.indexOfFirst { it.id == question?.id }
+        practiceQuestions.getOrNull(index + 1)?.let { next ->
+            listOfNotNull(next.question, next.analysis.takeIf { it.isNotBlank() })
+        }.orEmpty()
+    }
     val result = QuizRepository.practiceLastResult
     val isReciteMode = QuizRepository.practiceReciteModeEnabled
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
@@ -441,6 +452,13 @@ fun PracticeScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
     ) {
+        if (isPracticeRunning && prefetchNextTexts.isNotEmpty()) {
+            MathTextPrefetch(
+                texts = prefetchNextTexts,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
         Column(
             modifier = if (!isPracticeRunning) {
                 Modifier

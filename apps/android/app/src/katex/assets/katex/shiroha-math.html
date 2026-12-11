@@ -18,6 +18,12 @@
     overflow-wrap: break-word;
     word-break: normal;
   }
+  /* 允许长按选取题干与公式，交给系统文本选择器（复制/分享）。 */
+  body, .katex, div, span {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+    -webkit-touch-callout: default !important;
+  }
   #root {
     display: block;
     white-space: pre-wrap;

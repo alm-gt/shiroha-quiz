@@ -101,12 +101,13 @@ private enum class MainTab(
     val icon: ImageVector,
     val showInBottomBar: Boolean = true
 ) {
+    // 底栏顺序 = 这里 showInBottomBar=true 的声明顺序：首页 → 题库 → 我的。
     Home("首页", Icons.Rounded.Dashboard),
+    BankList("题库", Icons.Rounded.Dashboard),
+    Me("我的", Icons.Rounded.Settings),
     Practice("练习", Icons.Rounded.School, showInBottomBar = false),
     Import("导入", Icons.Rounded.ImportExport, showInBottomBar = false),
-    Me("我的", Icons.Rounded.Settings),
     Exam("考试", Icons.Rounded.School, showInBottomBar = false),
-    BankList("题库", Icons.Rounded.Dashboard),
     QuestionSearch("题目搜索", Icons.Rounded.Search, showInBottomBar = false),
     BankDetail("题库详情", Icons.Rounded.Dashboard, showInBottomBar = false),
     BankReview("题库核对", Icons.Rounded.Dashboard, showInBottomBar = false),
@@ -126,6 +127,13 @@ private enum class MainTab(
     StandardFormat("标准格式", Icons.Rounded.ImportExport, showInBottomBar = false),
     About("关于", Icons.Rounded.Settings, showInBottomBar = false)
 }
+
+/**
+ * 底栏实际渲染的 Tab 顺序（仅测试与自检使用）。
+ * 顺序完全由 [MainTab] 的声明顺序决定，避免「图标顺序」和 `when` 分支各写一份而错位。
+ */
+internal fun bottomBarTabTitles(): List<String> =
+    MainTab.entries.filter { it.showInBottomBar }.map { it.title }
 
 private fun MainTab.fallbackBackTarget(): MainTab? = when (this) {
     MainTab.Home,

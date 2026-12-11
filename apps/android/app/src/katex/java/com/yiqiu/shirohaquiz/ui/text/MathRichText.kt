@@ -3,9 +3,11 @@ package com.yiqiu.shirohaquiz.ui.text
 import android.content.Context
 import android.view.View
 import android.widget.FrameLayout
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -84,7 +87,7 @@ internal fun MathRichText(
                 HtmlAnnotatedRenderer.render(text, htmlPolicy)
             }
         }
-        Text(
+        SelectableMathText(
             text = rendered ?: AnnotatedString(text),
             modifier = modifier,
             color = color,
@@ -100,8 +103,10 @@ internal fun MathRichText(
     }
 
     if (!maybeMath || !MathRenderSettings.enabled) {
-        Text(
-            text = if (!MathRenderSettings.enabled) LatexDisplayFormatter.format(text) else formatPlainMathText(text),
+        SelectableMathText(
+            text = AnnotatedString(
+                if (!MathRenderSettings.enabled) LatexDisplayFormatter.format(text) else formatPlainMathText(text)
+            ),
             modifier = modifier,
             color = color,
             fontSize = fontSize,
@@ -119,8 +124,8 @@ internal fun MathRichText(
     val segments = remember(text) { LatexSegmenter.split(text) }
     val hasMath = remember(segments) { segments.any { it is LatexSegment.Math } }
     if (!hasMath) {
-        Text(
-            text = formatPlainMathText(text),
+        SelectableMathText(
+            text = AnnotatedString(formatPlainMathText(text)),
             modifier = modifier,
             color = color,
             fontSize = fontSize,
@@ -149,6 +154,43 @@ internal fun MathRichText(
     )
 }
 
+/** 供测试断言「这段文本确实被摆进了可选区」。 */
+internal const val MATH_TEXT_SELECTABLE_TAG = "shiroha-math-selectable"
+
+/**
+ * 原生文本分支统一走这里：外面套 [SelectionContainer]，长按即可选取/复制。
+ *
+ * 只在「这一段具体文本」外面包，绝不包 LazyColumn 或整页，避免把滚动手势一起吞掉。
+ */
+@Composable
+private fun SelectableMathText(
+    text: AnnotatedString,
+    modifier: Modifier,
+    color: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    fontWeight: FontWeight?,
+    textAlign: TextAlign?,
+    maxLines: Int,
+    overflow: TextOverflow,
+    style: TextStyle
+) {
+    SelectionContainer(modifier = Modifier.testTag(MATH_TEXT_SELECTABLE_TAG)) {
+        Text(
+            text = text,
+            modifier = modifier,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            textAlign = textAlign,
+            maxLines = maxLines,
+            overflow = overflow,
+            style = style
+        )
+    }
+}
+
 @Composable
 private fun MathWebText(
     segments: List<LatexSegment>,
@@ -174,18 +216,20 @@ private fun MathWebText(
     // 渲染引擎异常时的兜底色：把原始 LaTeX 以红色纯文本显示，用户能看出是回退而非排版结果
     val renderErrorColor = Color(0xFFD92D20)
     val fallback: @Composable () -> Unit = {
-        Text(
-            text = rawText,
-            modifier = Modifier.clearAndSetSemantics {},
-            color = color,
-            fontSize = fontSize,
-            lineHeight = lineHeight,
-            fontWeight = fontWeight,
-            textAlign = textAlign,
-            maxLines = maxLines,
-            overflow = overflow,
-            style = style
-        )
+        SelectionContainer {
+            Text(
+                text = rawText,
+                modifier = Modifier.clearAndSetSemantics {},
+                color = color,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = fontWeight,
+                textAlign = textAlign,
+                maxLines = maxLines,
+                overflow = overflow,
+                style = style
+            )
+        }
     }
 
     val baseFontSize = if (fontSize == TextUnit.Unspecified) style.fontSize else fontSize
@@ -213,6 +257,14 @@ private fun MathWebText(
     BoxWithConstraints(modifier.semantics { text = accessibleText }.onGloballyPositioned {
         inViewport = !it.boundsInWindow().isEmpty
     }) {
+        val placeholderHeightPx = remember(rawText, fontSizeDp, lineHeightDp, maxWidth) {
+            MathPlaceholderHeight.estimateDp(
+                text = rawText,
+                fontSizePx = fontSizeDp,
+                lineHeightPx = lineHeightDp,
+                widthPx = maxWidth.value
+            )
+        }
         if (!inViewport) {
             fallback()
             return@BoxWithConstraints
@@ -226,6 +278,7 @@ private fun MathWebText(
         }
         if (engineFailed) {
             // KaTeX / WebView 异常：红色纯文本显示原始 LaTeX，App 不崩溃
+            SelectionContainer {
             Text(
                 text = rawText,
                 modifier = Modifier.clearAndSetSemantics {},
@@ -238,6 +291,7 @@ private fun MathWebText(
                 overflow = overflow,
                 style = style
             )
+            }
             return@BoxWithConstraints
         }
 
@@ -264,24 +318,27 @@ private fun MathWebText(
             } else {
                 Modifier.fillMaxWidth()
             }
-            // WebView 本身不吃触摸事件；这里仍显式接管横向拖拽，
-            // 把位移交给 Compose 的 scrollState，彻底断掉嵌套滚动的手势竞争。
-            val scrollScope = rememberCoroutineScope()
-            val gestureGate = if (overflowWidth != null) {
-                Modifier.pointerInput(overflowWidth) {
-                    detectHorizontalDragGestures { change, dragAmount ->
-                        change.consume()
-                        scrollScope.launch { scrollState.scrollBy(-dragAmount) }
+            // 手势分工（关键）：
+            // - 横向拖拽：交给 horizontalScroll（Compose 自己的手势），WebView 不参与；
+            // - 长按：识别成功后把这次长按「转交」给 WebView 的 performLongClick，
+            //   由系统文本选择器接管，后续拖动选择手柄由 WebView 短暂接管触摸；
+            // - 其它情况一律不 consume，保证父级 LazyColumn 的竖向滚动不受影响。
+            val container = remember(context) { MathTextContainer(context) }
+            val longPressGate = Modifier.pointerInput(layout) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val longPress = awaitLongPressOrCancellation(down.id)
+                    if (longPress != null) {
+                        container.currentEngine
+                            ?.beginTextSelection(longPress.position.x, longPress.position.y)
                     }
                 }
-            } else {
-                Modifier
             }
-            Box(webViewport.then(gestureGate)) {
+            Box(webViewport.then(longPressGate)) {
                 AndroidView(
-                    factory = { ctx -> MathTextContainer(ctx) },
-                    update = { container ->
-                        val webView = container.ensureEngine()
+                    factory = { container },
+                    update = { target ->
+                        val webView = target.ensureEngine()
                         if (webView == null) {
                             engineFailed = true
                         } else {
@@ -295,9 +352,14 @@ private fun MathWebText(
                             }
                         }
                     },
-                    onRelease = { container -> container.releaseEngine() },
+                    onRelease = { target -> target.releaseEngine() },
                     modifier = (overflowWidth?.let { Modifier.width(it.dp) } ?: Modifier.fillMaxWidth())
-                        .height((result?.heightPx ?: cachedHeightDp.coerceAtLeast(1)).dp)
+                        // 首帧给一个估算占位，避免 WebView 从 1dp 撑开导致整页抖动
+                        .height(
+                            (result?.heightPx
+                                ?: cachedHeightDp.takeIf { it > 0 }
+                                ?: placeholderHeightPx).dp
+                        )
                         .alpha(if (result == null) 0f else 1f)
                 )
             }
@@ -310,6 +372,9 @@ internal class MathTextContainer(context: Context) : FrameLayout(context) {
 
     private var engine: MathWebView? = null
     private var requestedEngine = false
+
+    /** 供长按手势把事件转交给具体 WebView。 */
+    val currentEngine: MathWebView? get() = engine
 
     init {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -326,8 +391,10 @@ internal class MathTextContainer(context: Context) : FrameLayout(context) {
     }
 
     fun releaseEngine() {
-        val current = engine ?: return
+        val current = engine
         engine = null
+        requestedEngine = false
+        if (current == null) return
         removeView(current)
         MathWebViewPool.recycle(current)
     }
