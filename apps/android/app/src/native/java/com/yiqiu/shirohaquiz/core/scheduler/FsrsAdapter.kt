@@ -49,7 +49,54 @@ object FsrsAdapter {
 
     private const val MILLIS_PER_DAY = 86_400_000.0
 
-    private val scheduler: Scheduler by lazy { Scheduler.builder().build() }
+    /** 目标保留率默认值与允许区间（70% ~ 97%）。 */
+    const val DEFAULT_RETENTION = 0.90
+    const val MIN_RETENTION = 0.70
+    const val MAX_RETENTION = 0.97
+
+    /** 当前目标保留率：越接近 1，复习间隔越短、复习次数越多。 */
+    @Volatile
+    var desiredRetention: Double = DEFAULT_RETENTION
+        private set
+
+    /** 自定义 FSRS 权重（参数校准的产物），null 表示使用库内置默认权重。 */
+    @Volatile
+    private var customWeights: DoubleArray? = null
+
+    @Volatile
+    private var schedulerRef: Scheduler = buildScheduler(DEFAULT_RETENTION, null)
+
+    private val scheduler: Scheduler get() = schedulerRef
+
+    private fun buildScheduler(retention: Double, weights: DoubleArray?): Scheduler {
+        val builder = Scheduler.builder().desiredRetention(normalizeRetention(retention))
+        weights?.takeIf { it.size == 21 }?.let(builder::parameters)
+        return builder.build()
+    }
+
+    fun normalizeRetention(value: Double): Double {
+        if (value.isNaN()) return DEFAULT_RETENTION
+        return value.coerceIn(MIN_RETENTION, MAX_RETENTION)
+    }
+
+    /**
+     * 应用新的调度参数。保留率或权重变化时重建 Scheduler；
+     * 返回值表示是否真的发生了重建，便于调用方决定要不要刷新界面。
+     */
+    @Synchronized
+    fun configure(retention: Double, weights: DoubleArray? = customWeights): Boolean {
+        val clean = normalizeRetention(retention)
+        val sameWeights = (weights == null && customWeights == null) ||
+            (weights != null && customWeights != null && weights.contentEquals(customWeights))
+        if (clean == desiredRetention && sameWeights) return false
+        desiredRetention = clean
+        customWeights = weights
+        schedulerRef = buildScheduler(clean, weights)
+        return true
+    }
+
+    /** 当前是否已有校准过的自定义权重。 */
+    val hasCustomWeights: Boolean get() = customWeights != null
 
     fun ratingOf(quality: Int): Rating = when (quality.coerceIn(AGAIN, EASY)) {
         AGAIN -> Rating.AGAIN

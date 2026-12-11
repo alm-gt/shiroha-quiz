@@ -149,12 +149,20 @@ import kotlin.math.abs
 @Composable
 fun PracticeScreen(
     onGoExam: () -> Unit = {},
+    /** 从题库列表直达时携带的题库 id；为空表示沿用上次的刷题范围。 */
+    bankId: String? = null,
     onOpenRecords: () -> Unit = {},
     onOpenQuickEdit: () -> Unit = {},
     chapterSelection: ChapterPracticeScope? = null,
     onChapterSelectionChange: (ChapterPracticeScope?) -> Unit = {}
 ) {
     val context = LocalContext.current
+    // 直达进入时把练习范围切到该题库，避免"配的是 A 库、练的是 B 库"
+    LaunchedEffect(bankId) {
+        if (!bankId.isNullOrBlank() && QuizRepository.practiceScopeBankIdOrNull() != bankId) {
+            QuizRepository.setPracticeBankScope(context, bankId)
+        }
+    }
     val scopedBank = QuizRepository.currentPracticeScopeBanks().singleOrNull()
     val chapterBank = scopedBank?.takeUnless { QuizRepository.isGroupPracticeScope() }
         ?.takeIf { it.chapters.isNotEmpty() || chapterSelection?.bankId == it.id }
@@ -482,6 +490,15 @@ fun PracticeScreen(
                 }
             }
 
+            if (!isPracticeRunning && bankId != null) {
+                Text(
+                    text = "当前题库：${QuizRepository.currentPracticeScopeLabel()} · 共 ${practiceCandidateQuestions.size} 题",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (isPracticeRunning && chapterTitle != null && QuizRepository.practiceSourceLabel == practiceSourceLabel) {
                 Text(practiceSourceLabel, style = MaterialTheme.typography.bodyMedium)
             }

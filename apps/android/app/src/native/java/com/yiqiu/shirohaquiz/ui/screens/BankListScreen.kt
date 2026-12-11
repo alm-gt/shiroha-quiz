@@ -75,15 +75,23 @@ fun BankListScreen(
     onBack: () -> Unit,
     onOpenQuestionSearch: () -> Unit,
     onOpenBankDetail: (String) -> Unit,
-    onOpenImport: () -> Unit
+    onOpenImport: () -> Unit,
+    onOpenPractice: (String) -> Unit = {},
+    folderId: String? = null,
+    onFolderIdChange: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val activeBank = QuizRepository.activeBank()
-    var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    // 目录层级由上层托管：从刷题模式返回时仍停在原来的文件夹
+    var currentFolderId by remember(folderId) { mutableStateOf(folderId) }
+    val enterFolder: (String?) -> Unit = { target ->
+        currentFolderId = target
+        onFolderIdChange(target)
+    }
 
     // 被删除的文件夹不应继续作为当前目录。
     if (currentFolderId != null && QuizRepository.folders.none { it.id == currentFolderId }) {
-        currentFolderId = null
+        enterFolder(null)
     }
 
     val path = QuizRepository.folderPath(currentFolderId)
@@ -257,7 +265,7 @@ fun BankListScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { if (currentFolderId == null) onBack() else currentFolderId = path.getOrNull(path.size - 2)?.id }) {
+                    IconButton(onClick = { if (currentFolderId == null) onBack() else enterFolder(path.getOrNull(path.size - 2)?.id) }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = if (currentFolderId == null) "返回" else "上一级"
@@ -278,7 +286,7 @@ fun BankListScreen(
                 }
             }
 
-            item { BankBreadcrumb(path.map { it.name }, onNavigate = { depth -> currentFolderId = path.getOrNull(depth - 1)?.id }) }
+            item { BankBreadcrumb(path.map { it.name }, onNavigate = { depth -> enterFolder(path.getOrNull(depth - 1)?.id) }) }
 
             item {
                 SettingsGroup(title = "入口") {
@@ -309,7 +317,7 @@ fun BankListScreen(
                                 folder = folder,
                                 bankCount = QuizRepository.banks.count { it.folderId == folder.id },
                                 questionCount = QuizRepository.banks.filter { it.folderId == folder.id }.sumOf { it.questions.size },
-                                onOpen = { currentFolderId = folder.id },
+                                onOpen = { enterFolder(folder.id) },
                                 onRename = {
                                     renameFolderTarget = folder
                                     renameFolderText = folder.name
@@ -323,20 +331,19 @@ fun BankListScreen(
 
             if (childBanks.isNotEmpty()) {
                 item {
-                    SettingsGroup(title = "题库", footer = "点击设为当前题库，右侧菜单可查看详情") {
+                    SettingsGroup(title = "题库", footer = "点击题库直接进入刷题模式，右侧菜单管理") {
                         childBanks.forEachIndexed { index, bank ->
                             if (index > 0) SettingsItemDivider()
                             BankRow(
                                 bank = bank,
                                 isActive = bank.id == activeBank?.id,
                                 onOpen = {
-                                    if (bank.id == activeBank?.id) {
-                                        onOpenBankDetail(bank.id)
-                                    } else {
-                                        QuizRepository.setActiveBank(context, bank.id)
-                                    }
+                                    // 单击直达刷题模式：先切到该题库，再带上 bankId 打开练习设置
+                                    QuizRepository.setActiveBank(context, bank.id)
+                                    onOpenPractice(bank.id)
                                 },
                                 onDetail = { onOpenBankDetail(bank.id) },
+                                onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
                                 onRename = {
                                     renameBankTarget = bank
                                     renameBankText = bank.name
@@ -477,6 +484,7 @@ private fun BankRow(
     isActive: Boolean,
     onOpen: () -> Unit,
     onDetail: () -> Unit,
+    onSetActive: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit
@@ -504,6 +512,12 @@ private fun BankRow(
                             text = { Text("查看详情") },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
                             onClick = { menuExpanded = false; onDetail() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (isActive) "已是当前题库" else "设为当前题库") },
+                            leadingIcon = { Icon(Icons.Rounded.Check, contentDescription = null) },
+                            enabled = !isActive,
+                            onClick = { menuExpanded = false; onSetActive() }
                         )
                         DropdownMenuItem(
                             text = { Text("重命名") },

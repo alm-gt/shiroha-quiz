@@ -99,13 +99,25 @@ fun HomeScreen(
             LatexComparisonCard(onGoPractice)
         }
 
-        TodayMetrics(
-            scopeTitle = practiceScopeTitle,
-            scopeName = practiceScopeName,
-            scopeSummary = practiceScopeSummary,
-            todayPracticeCount = todayPracticeCount,
-            pendingReviewTitle = pendingReviewTitle,
-            pendingReviewCount = pendingReviewCount
+        // 一行辅助信息代替原来的「今日学习状态」大模块
+        Text(
+            text = buildString {
+                append("当前：")
+                append(practiceScopeName)
+                if (practiceScopeSummary.isNotBlank()) {
+                    append(" · ")
+                    append(practiceScopeSummary)
+                }
+                append(" · ")
+                append(pendingReviewTitle)
+                append(" ")
+                append(pendingReviewCount)
+                append(" 题")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -187,97 +199,6 @@ fun HomeScreen(
                 onClick = onOpenRecords,
                 showChevron = true,
                 trailing = { CountLabel(recordCount) }
-            )
-        }
-    }
-}
-
-/** 今日学习状态：标签 + 大号数字，靠留白分隔，不使用任何卡片或边框。 */
-@Composable
-private fun TodayMetrics(
-    scopeTitle: String,
-    scopeName: String,
-    scopeSummary: String,
-    todayPracticeCount: Int,
-    pendingReviewTitle: String,
-    pendingReviewCount: Int
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "今日学习状态",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 6.dp)
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp)
-        ) {
-            MetricBlock(
-                label = "今日练题",
-                value = todayPracticeCount,
-                modifier = Modifier.weight(1f)
-            )
-            MetricBlock(
-                label = pendingReviewTitle,
-                value = pendingReviewCount,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "$scopeTitle · $scopeName",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp)
-        )
-        if (scopeSummary.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = scopeSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun MetricBlock(
-    label: String,
-    value: Int,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                text = value.toString(),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "题",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 5.dp)
             )
         }
     }

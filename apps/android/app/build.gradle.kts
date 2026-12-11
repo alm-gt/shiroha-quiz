@@ -3,6 +3,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.kapt")
 }
 
 val latexComparison = providers.gradleProperty("latexComparison").orNull
@@ -121,6 +122,13 @@ android {
     }
     testOptions.unitTests.isIncludeAndroidResources = true
 
+    kapt {
+        arguments {
+            // 导出 schema，便于后续版本做 Room 迁移校验
+            arg("room.schemaLocation", "$projectDir/schemas")
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -177,6 +185,10 @@ dependencies {
     // FSRS 记忆算法：io.github.open-spaced-repetition:fsrs-kotlin 无凭据发布，
     // 改用同组织下的 java-fsrs（纯 Java、无 kotlin-stdlib 依赖，兼容 Kotlin 1.9.24）。
     add("nativeImplementation", "io.github.open-spaced-repetition:fsrs:1.0.0")
+    // Room：题库 / 文件夹 / 题目 / FSRS 状态 / 复习日志的结构化存储
+    add("nativeImplementation", "androidx.room:room-runtime:2.6.1")
+    add("nativeImplementation", "androidx.room:room-ktx:2.6.1")
+    kapt("androidx.room:room-compiler:2.6.1")
     if (latexSource == "ratex") {
         add("nativeImplementation", "io.github.erweixin:ratex-android:0.1.15")
     }

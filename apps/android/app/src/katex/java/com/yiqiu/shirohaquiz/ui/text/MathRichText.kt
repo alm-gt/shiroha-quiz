@@ -66,12 +66,31 @@ internal fun MathRichText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip
 ) {
-    val segments = remember(text) { LatexSegmenter.split(text) }
-    val hasMath = remember(segments) { segments.any { it is LatexSegment.Math } }
-
-    if (!hasMath || !MathRenderSettings.enabled) {
+    // 第一道闸：纯文本题（绝大多数）在这里直接落地，不做切分、不 trim、不建 WebView。
+    // 定界符只有 $、\(、\[ 三种，一次 indexOf 的成本远低于创建 WebView。
+    val maybeMath = remember(text) { LatexSegmenter.looksLikeMathSource(text) }
+    if (!maybeMath || !MathRenderSettings.enabled) {
         Text(
             text = if (!MathRenderSettings.enabled) LatexDisplayFormatter.format(text) else formatPlainMathText(text),
+            modifier = modifier,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            textAlign = textAlign,
+            maxLines = maxLines,
+            overflow = overflow,
+            style = style
+        )
+        return
+    }
+
+    // 第二道闸：有定界符但切不出公式（例如价格 $5 与 $6）时仍走原生 Text。
+    val segments = remember(text) { LatexSegmenter.split(text) }
+    val hasMath = remember(segments) { segments.any { it is LatexSegment.Math } }
+    if (!hasMath) {
+        Text(
+            text = formatPlainMathText(text),
             modifier = modifier,
             color = color,
             fontSize = fontSize,

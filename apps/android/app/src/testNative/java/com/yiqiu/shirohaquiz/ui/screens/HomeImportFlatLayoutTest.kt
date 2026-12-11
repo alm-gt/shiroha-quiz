@@ -57,13 +57,22 @@ class HomeImportFlatLayoutTest {
             )
         }
         for (label in listOf(
-            "首页", "今日学习状态", "今日练题", "继续练习", "模拟考试",
+            "首页", "继续练习", "模拟考试",
             "快捷入口", "错题本", "收藏夹", "题库管理", "学习记录"
         )) {
             assertTrue("缺少可见入口：$label，实际文案：$visible", visible.any { label in it })
         }
         // 宫格内的旧描述文案不应再出现（已改为分组列表）
         assertTrue("不应再出现宫格描述", visible.none { it == "复习错题" || it == "查看收藏" || it == "管理题库" })
+        // Round 4：首屏的「今日学习状态」统计大模块已移除，只保留一行辅助文本
+        assertTrue(
+            "今日学习状态模块应已移除，实际文案：$visible",
+            visible.none { it.contains("今日学习状态") || it.contains("今日练题") }
+        )
+        assertTrue(
+            "应有一行当前题库/待复习的辅助信息，实际文案：$visible",
+            visible.any { it.startsWith("当前：") }
+        )
     }
 
     @Test

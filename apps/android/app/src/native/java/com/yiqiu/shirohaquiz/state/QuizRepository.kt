@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.yiqiu.shirohaquiz.core.scheduler.FsrsAdapter
+import com.yiqiu.shirohaquiz.core.store.RoomStore
 import com.yiqiu.shirohaquiz.core.scheduler.FsrsCardState
 import com.yiqiu.shirohaquiz.importer.model.ClozeItem
 import com.yiqiu.shirohaquiz.importer.model.ClozeSupport
@@ -197,6 +198,8 @@ object QuizRepository {
     private const val KEY_PRACTICE_SCOPE_VALUE = "practice_scope_value"
     private const val KEY_WRONG_BOOK = "wrong_book"
     private const val KEY_FSRS_STATES = "fsrs_states"
+    private const val KEY_FSRS_RETENTION = "fsrs_desired_retention"
+    private const val KEY_ROOM_MIGRATION_DONE = "room_migration_done_v1"
     private const val KEY_FOLDERS = "quiz_folders"
     private const val KEY_SLASHED_QUESTIONS = "slashed_questions"
     private const val KEY_FAVORITE_QUESTIONS = "favorite_questions"
@@ -332,6 +335,9 @@ object QuizRepository {
     var examOptionShuffleEnabled by mutableStateOf(false)
         private set
     var wrongBookSmartReviewEnabled by mutableStateOf(false)
+
+    /** FSRS 目标保留率：70% ~ 97%，默认 90%。改值会立即影响后续调度。 */
+    var fsrsDesiredRetention by mutableStateOf(FsrsAdapter.DEFAULT_RETENTION)
         private set
     var wrongBookScopeMode by mutableStateOf(WRONG_BOOK_SCOPE_ALL_BANKS)
         private set
@@ -572,6 +578,10 @@ object QuizRepository {
         examAutoNextEnabled = prefs.getBoolean(KEY_EXAM_AUTO_NEXT_ENABLED, false)
         examOptionShuffleEnabled = prefs.getBoolean(KEY_EXAM_OPTION_SHUFFLE_ENABLED, false)
         wrongBookSmartReviewEnabled = prefs.getBoolean(KEY_WRONG_BOOK_SMART_REVIEW_ENABLED, false)
+        fsrsDesiredRetention = FsrsAdapter.normalizeRetention(
+            prefs.getString(KEY_FSRS_RETENTION, null)?.toDoubleOrNull() ?: FsrsAdapter.DEFAULT_RETENTION
+        )
+        FsrsAdapter.configure(fsrsDesiredRetention)
         wrongBookScopeMode = normalizeWrongBookScopeMode(
             prefs.getString(KEY_WRONG_BOOK_SCOPE_MODE, WRONG_BOOK_SCOPE_ALL_BANKS) ?: WRONG_BOOK_SCOPE_ALL_BANKS
         )
@@ -675,7 +685,44 @@ object QuizRepository {
                 .putInt(KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION, QUESTION_ID_INTEGRITY_MIGRATION_VERSION)
                 .apply()
         }
+        migratePrefsToRoom(prefs)
     }
+
+    /**
+     * Round 4 的一次性迁移：把旧版本 JSON（SharedPreferences）里的题库/文件夹/FSRS 状态
+     * 灌进 Room。写入成功才打标记，之后不再重复导入。
+     *
+     * 注意：SharedPreferences 仍是当前版本的读取源（整条状态机与备份/恢复都以它为准），
+     * 因此这里**不删除**旧键值——删了就没法回退，而 Room 只是结构化镜像。
+     */
+    private fun migratePrefsToRoom(prefs: android.content.SharedPreferences) {
+        if (!RoomStore.init(appContext ?: return)) return
+        if (prefs.getBoolean(KEY_ROOM_MIGRATION_DONE, false)) return
+        if (banks.isEmpty()) {
+            // 没有历史数据，直接记标记，避免每次启动都探测
+            prefs.edit().putBoolean(KEY_ROOM_MIGRATION_DONE, true).apply()
+            return
+        }
+        val bankCount = banks.size
+        val folderCount = folders.size
+        val stateCount = fsrsStates.size
+        // Room 禁止主线程访问数据库，迁移整包丢到 Room 线程；成功后才打标记
+        RoomStore.migrateAsync(banks.toList(), folders.toList(), fsrsStates.toMap()) { ok ->
+            if (ok) {
+                prefs.edit().putBoolean(KEY_ROOM_MIGRATION_DONE, true).apply()
+                roomMigrationReport = "已迁移 $bankCount 个题库 / $folderCount 个文件夹 / $stateCount 条记忆状态"
+            } else {
+                roomMigrationReport = "迁移失败：${RoomStore.lastError ?: "未知原因"}，继续使用 SharedPreferences"
+            }
+        }
+    }
+
+    /** 最近一次 prefs → Room 迁移的结论，供数据管理页展示。 */
+    var roomMigrationReport: String? = null
+        private set
+
+    /** 供测试读取：Room 里当前的记录条数。 */
+    internal fun roomCounts(): com.yiqiu.shirohaquiz.core.store.StoreCounts = RoomStore.counts()
 
     fun importBank(
         context: Context,
@@ -1177,6 +1224,10 @@ object QuizRepository {
             "BANK:${currentPracticeScopeBank()?.id.orEmpty()}"
         }
     }
+
+    /** 当前练习范围若锁定在单个题库，返回该题库 id；分组范围返回 null。 */
+    fun practiceScopeBankIdOrNull(): String? =
+        if (practiceScopeType == PRACTICE_SCOPE_BANK) practiceScopeValue.takeIf { it.isNotBlank() } else null
 
     fun currentPracticeScopeLabel(): String {
         ensureValidPracticeScope()
@@ -2137,6 +2188,26 @@ object QuizRepository {
         wrongBookSmartReviewEnabled = enabled
         persist()
     }
+
+    /**
+     * 设置 FSRS 目标保留率（0.70 ~ 0.97）。
+     *
+     * 只影响之后的调度：卡片的 stability/difficulty 不变，
+     * 但下一次复习间隔会按新保留率重算。
+     */
+    fun setFsrsDesiredRetention(context: Context, retention: Double) {
+        appContext = context.applicationContext
+        val clean = FsrsAdapter.normalizeRetention(retention)
+        fsrsDesiredRetention = clean
+        FsrsAdapter.configure(clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_FSRS_RETENTION, clean.toString())
+            .apply()
+    }
+
+    /** 复习日志条数，用于判断是否具备参数校准的样本量。 */
+    fun reviewLogCount(): Int = RoomStore.reviewLogCount()
 
     fun setWrongBookScopeMode(context: Context, mode: String) {
         appContext = context.applicationContext
@@ -4860,6 +4931,13 @@ object QuizRepository {
         resetPracticeState()
         resetExam()
         persist()
+        if (RoomStore.init(context)) RoomStore.clearAsync()
+    }
+
+    /** 把当前内存状态同步写进 Room，返回是否成功（启动自检与单测使用）。 */
+    internal fun syncRoomMirror(): Boolean {
+        RoomStore.migrateAsync(banks.toList(), folders.toList(), fsrsStates.toMap()) { }
+        return RoomStore.awaitIdle()
     }
 
     internal fun resetForTesting() {
@@ -4877,6 +4955,7 @@ object QuizRepository {
         resetPracticeState()
         initialized = false
         appContext = null
+        RoomStore.install(null)
         resetExam()
     }
 
@@ -5613,13 +5692,31 @@ object QuizRepository {
      * 用 FSRS 计算下一次复习时间，并把最新记忆参数写回状态表。
      * 评分映射：答错＝Again，答对首次＝Good，连续答对两次以上＝Easy。
      */
-    private fun scheduleWithFsrs(bankId: String, questionId: String, quality: Int, now: Long): Long {
+    private fun scheduleWithFsrs(
+        bankId: String,
+        questionId: String,
+        quality: Int,
+        now: Long,
+        durationMs: Long = 0L
+    ): Long {
         val key = fsrsKey(bankId, questionId)
+        val before = fsrsStates[key]
         val result = runCatching {
-            FsrsAdapter.calculateNextReview(questionId, quality, fsrsStates[key] ?: FsrsAdapter.initialState(), now)
+            FsrsAdapter.calculateNextReview(questionId, quality, before ?: FsrsAdapter.initialState(), now)
         }.getOrNull() ?: return nextDayStart(now)
         fsrsStates[key] = result.state
         persistFsrsStates()
+        // append-only 日志：既是校准样本，也是将来多端同步的可重放增量
+        RoomStore.appendReviewLog(
+            bankId = bankId,
+            questionId = questionId,
+            rating = quality,
+            reviewTime = now,
+            durationMs = durationMs,
+            intervalDays = result.intervalDays,
+            stabilityBefore = before?.stability,
+            stabilityAfter = result.state.stability
+        )
         return result.dueAt
     }
 
@@ -6204,6 +6301,10 @@ object QuizRepository {
             .putInt(KEY_AI_TIMEOUT_SECONDS, aiTimeoutSeconds)
             .putInt(KEY_AI_REFACTOR_MAX_CHARS, aiRefactorMaxChars)
             .apply()
+        // Room 镜像：结构化副本，供查询/统计/未来切换读取源使用；不阻塞 UI
+        if (RoomStore.init(context)) {
+            RoomStore.mirrorAsync(banks, folders, fsrsStates)
+        }
     }
 
     private fun banksToJson(banks: List<QuizBank>, assetMapping: MutableMap<String, BackupAsset>? = null): String {

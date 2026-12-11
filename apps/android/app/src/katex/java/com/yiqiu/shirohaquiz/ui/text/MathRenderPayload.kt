@@ -21,7 +21,7 @@ internal data class MathRenderLayout(
 /**
  * 把切分结果序列化成注入 WebView 的脚本。
  *
- * 安全要点：所有文本与公式都经过 JSON 字符串转义，`<` `>` `&` 转成 `\uXXXX`，
+ * 安全要点：所有文本与公式都经过 JSON 字符串转义，`<` `>` `&` 转成 Unicode 转义序列，
  * 因此不可信题库内容只能以字符串字面量出现，不可能变成 HTML 标签或脚本语句。
  */
 internal object MathRenderPayload {

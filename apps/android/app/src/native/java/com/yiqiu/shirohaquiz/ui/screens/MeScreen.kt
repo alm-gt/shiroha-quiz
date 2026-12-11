@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +78,7 @@ import com.yiqiu.shirohaquiz.ui.components.SettingsGroup
 import com.yiqiu.shirohaquiz.ui.components.SettingsItem
 import com.yiqiu.shirohaquiz.ui.components.SettingsItemDivider
 import com.yiqiu.shirohaquiz.ui.components.SettingsSegmentedItem
+import com.yiqiu.shirohaquiz.ui.components.SettingsSliderItem
 import com.yiqiu.shirohaquiz.ui.components.SettingsSwitchItem
 import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
@@ -612,6 +614,9 @@ fun WrongBookPreferenceScreen(
     }
 }
 
+/** FSRS 参数校准所需的最少复习日志条数。 */
+private const val FSRS_OPTIMIZE_MIN_SAMPLES = 100
+
 @Composable
 fun PracticePreferenceScreen(
     onBack: () -> Unit
@@ -622,6 +627,11 @@ fun PracticePreferenceScreen(
         mutableStateOf(QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString())
     }
     val batchMode = QuizRepository.preferredPracticeBatchSizeMode
+    var showFsrsOptimizeDialog by remember { mutableStateOf(false) }
+    // Room 不允许主线程查询，这里用 IO 线程取一次样本数
+    val reviewLogCount by produceState(0, Unit) {
+        value = withContext(Dispatchers.IO) { QuizRepository.reviewLogCount() }
+    }
 
     Column(
         modifier = Modifier
@@ -778,6 +788,37 @@ fun PracticePreferenceScreen(
             )
         }
 
+        SettingsGroup(
+            title = "记忆算法（FSRS）",
+            footer = "目标保留率越高，复习间隔越短、复习次数越多；改动只影响之后的调度。"
+        ) {
+            SettingsSliderItem(
+                title = "目标保留率",
+                subtitle = "默认 90%，可在 70% - 97% 之间调整。",
+                value = (QuizRepository.fsrsDesiredRetention * 100).toFloat(),
+                valueRange = 70f..97f,
+                steps = 26,
+                valueText = "${(QuizRepository.fsrsDesiredRetention * 100).toInt()}%",
+                onValueChange = { value ->
+                    QuizRepository.setFsrsDesiredRetention(context, value.toDouble() / 100.0)
+                }
+            )
+            SettingsItemDivider()
+            val enoughSamples = reviewLogCount >= 100
+            SettingsItem(
+                title = "根据复习记录优化参数",
+                subtitle = if (enoughSamples) {
+                    "已有 $reviewLogCount 条复习日志，可以开始校准。"
+                } else {
+                    "已有 $reviewLogCount / 100 条复习日志，攒够 100 条后可校准。"
+                },
+                icon = Icons.Rounded.Tune,
+                showChevron = true,
+                enabled = true,
+                onClick = { showFsrsOptimizeDialog = true }
+            )
+        }
+
         SettingsGroup(title = "考试体验") {
             SettingsSwitchItem(
                 title = "记住上次考试设置",
@@ -802,6 +843,36 @@ fun PracticePreferenceScreen(
         }
 
         BackToSettingsButton(onBack = onBack)
+    }
+
+    if (showFsrsOptimizeDialog) {
+        val logCount = reviewLogCount
+        val ready = logCount >= FSRS_OPTIMIZE_MIN_SAMPLES
+        AlertDialog(
+            onDismissRequest = { showFsrsOptimizeDialog = false },
+            title = { Text("FSRS 参数校准") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (ready) {
+                            "当前有 $logCount 条复习日志，满足校准所需的 $FSRS_OPTIMIZE_MIN_SAMPLES 条。"
+                        } else {
+                            "当前只有 $logCount 条复习日志，需要至少 $FSRS_OPTIMIZE_MIN_SAMPLES 条才开始校准。"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "校准会基于历史评分重估 FSRS 的 21 个权重，让间隔预测更贴近你的实际记忆。" +
+                            "本版仅完成样本采集与入口，权重拟合仍在开发中（TODO：接入 FSRS 优化器后写回 FsrsAdapter）。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFsrsOptimizeDialog = false }) { Text("知道了") }
+            }
+        )
     }
 
     if (showDefaultBatchSizeDialog) {

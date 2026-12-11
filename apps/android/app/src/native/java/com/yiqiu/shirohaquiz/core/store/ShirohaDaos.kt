@@ -1,0 +1,117 @@
+package com.yiqiu.shirohaquiz.core.store
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+
+@Dao
+interface BankDao {
+    @Query("SELECT * FROM banks ORDER BY name")
+    fun all(): List<BankEntity>
+
+    @Query("SELECT COUNT(*) FROM banks")
+    fun count(): Int
+
+    @Query("SELECT * FROM banks WHERE id = :id")
+    fun byId(id: String): BankEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertAll(items: List<BankEntity>)
+
+    @Query("DELETE FROM banks WHERE id NOT IN (:keepIds)")
+    fun deleteMissing(keepIds: List<String>)
+
+    @Query("DELETE FROM banks")
+    fun clear()
+}
+
+@Dao
+interface FolderDao {
+    @Query("SELECT * FROM folders")
+    fun all(): List<FolderEntity>
+
+    @Query("SELECT COUNT(*) FROM folders")
+    fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertAll(items: List<FolderEntity>)
+
+    @Query("DELETE FROM folders WHERE id NOT IN (:keepIds)")
+    fun deleteMissing(keepIds: List<String>)
+
+    @Query("DELETE FROM folders")
+    fun clear()
+}
+
+@Dao
+interface QuestionDao {
+    @Query("SELECT COUNT(*) FROM questions")
+    fun count(): Int
+
+    @Query("SELECT * FROM questions WHERE bankId = :bankId ORDER BY number")
+    fun byBank(bankId: String): List<QuestionEntity>
+
+    @Query("SELECT * FROM questions WHERE questionId = :questionId")
+    fun byQuestionId(questionId: String): List<QuestionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertAll(items: List<QuestionEntity>)
+
+    @Query("DELETE FROM questions WHERE bankId = :bankId AND questionId NOT IN (:keepIds)")
+    fun deleteMissingInBank(bankId: String, keepIds: List<String>)
+
+    @Query("DELETE FROM questions WHERE bankId NOT IN (:keepBankIds)")
+    fun deleteBanks(keepBankIds: List<String>)
+
+    @Query("DELETE FROM questions")
+    fun clear()
+}
+
+@Dao
+interface FsrsStateDao {
+    @Query("SELECT COUNT(*) FROM fsrs_states")
+    fun count(): Int
+
+    @Query("SELECT * FROM fsrs_states")
+    fun all(): List<FsrsStateEntity>
+
+    @Query("SELECT * FROM fsrs_states WHERE cardKey = :cardKey")
+    fun byKey(cardKey: String): FsrsStateEntity?
+
+    @Query("SELECT COUNT(*) FROM fsrs_states WHERE dueAt <= :now")
+    fun dueCount(now: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsert(item: FsrsStateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertAll(items: List<FsrsStateEntity>)
+
+    @Query("DELETE FROM fsrs_states WHERE cardKey NOT IN (:keepKeys)")
+    fun deleteMissing(keepKeys: List<String>)
+
+    @Query("DELETE FROM fsrs_states")
+    fun clear()
+}
+
+@Dao
+interface ReviewLogDao {
+    @Query("SELECT COUNT(*) FROM review_log")
+    fun count(): Int
+
+    @Query("SELECT * FROM review_log ORDER BY reviewTime DESC LIMIT :limit")
+    fun latest(limit: Int): List<ReviewLogEntity>
+
+    @Insert
+    fun insert(item: ReviewLogEntity): Long
+
+    @Query("DELETE FROM review_log")
+    fun clear()
+}
+
+/**
+ * 快照写入：一个事务内完成「upsert + 删除多余行」，
+ * 保证 Room 里的结构与内存状态始终一致，不出现半截数据。
+ */

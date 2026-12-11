@@ -102,11 +102,11 @@ private enum class MainTab(
     val showInBottomBar: Boolean = true
 ) {
     Home("首页", Icons.Rounded.Dashboard),
-    Practice("练习", Icons.Rounded.School),
-    Import("导入", Icons.Rounded.ImportExport),
+    Practice("练习", Icons.Rounded.School, showInBottomBar = false),
+    Import("导入", Icons.Rounded.ImportExport, showInBottomBar = false),
     Me("我的", Icons.Rounded.Settings),
     Exam("考试", Icons.Rounded.School, showInBottomBar = false),
-    BankList("题库管理", Icons.Rounded.Dashboard, showInBottomBar = false),
+    BankList("题库", Icons.Rounded.Dashboard),
     QuestionSearch("题目搜索", Icons.Rounded.Search, showInBottomBar = false),
     BankDetail("题库详情", Icons.Rounded.Dashboard, showInBottomBar = false),
     BankReview("题库核对", Icons.Rounded.Dashboard, showInBottomBar = false),
@@ -129,15 +129,17 @@ private enum class MainTab(
 
 private fun MainTab.fallbackBackTarget(): MainTab? = when (this) {
     MainTab.Home,
-    MainTab.Practice,
     MainTab.Import,
     MainTab.Me -> null
 
     MainTab.Exam,
-    MainTab.BankList,
     MainTab.WrongBook,
     MainTab.Favorites,
-    MainTab.Records -> MainTab.Home
+    MainTab.Records,
+    MainTab.BankList -> MainTab.Home
+
+    // 从题库行进入刷题模式，返回应回到题库列表（保留下钻层级）
+    MainTab.Practice -> MainTab.BankList
 
     MainTab.QuestionSearch,
     MainTab.BankDetail -> MainTab.BankList
@@ -187,6 +189,8 @@ fun ShirohaAppShell() {
     val importSourceDraft = remember { ImportSourceDraft() }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    var practiceBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    var bankFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var chapterBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var practiceChapterIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var detailRecordId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -357,7 +361,7 @@ fun ShirohaAppShell() {
                     when (tab) {
                         MainTab.Home -> HomeScreen(
                             onGoImport = { navigateRoot(MainTab.Import) },
-                            onGoPractice = { navigateRoot(MainTab.Practice) },
+                            onGoPractice = { navigateTo(MainTab.Practice, bankId = null) },
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenBankList = { navigateTo(MainTab.BankList) },
                             onOpenBankDetail = { bankId ->
@@ -369,6 +373,7 @@ fun ShirohaAppShell() {
                         )
     
                         MainTab.Practice -> PracticeScreen(
+                            bankId = practiceBankId,
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenRecords = { navigateTo(MainTab.Records) },
                             onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) },
@@ -405,16 +410,22 @@ fun ShirohaAppShell() {
                         )
                         MainTab.Exam -> ExamScreen(
                             onBackHome = { navigateRoot(MainTab.Home) },
-                            onGoPractice = { navigateRoot(MainTab.Practice) },
+                            onGoPractice = { navigateTo(MainTab.Practice, bankId = null) },
                             onOpenRecord = { recordId ->
                                 navigateTo(MainTab.RecordDetail, recordId = recordId)
                             }
                         )
                         MainTab.BankList -> BankListScreen(
+                            folderId = bankFolderId,
+                            onFolderIdChange = { bankFolderId = it },
                             onBack = { navigateBack() },
                             onOpenQuestionSearch = { navigateTo(MainTab.QuestionSearch) },
                             onOpenBankDetail = { bankId ->
                                 navigateTo(MainTab.BankDetail, bankId = bankId)
+                            },
+                            onOpenPractice = { bankId ->
+                                practiceBankId = bankId
+                                navigateTo(MainTab.Practice, bankId = bankId)
                             },
                             onOpenImport = { navigateRoot(MainTab.Import) }
                         )
@@ -429,15 +440,16 @@ fun ShirohaAppShell() {
                             onBack = { navigateBack() },
                             onGoPractice = {
                                 chapterBankId = null
-                                navigateRoot(MainTab.Practice)
+                                practiceBankId = detailBankId
+                                navigateTo(MainTab.Practice, bankId = detailBankId)
                             },
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenReview = { navigateTo(MainTab.BankReview) },
                             onPracticeChapter = { scope ->
                                 chapterBankId = scope.bankId
                                 practiceChapterIds = scope.chapterIds.toCollection(ArrayList())
-                                navigateTo(MainTab.Practice)
-                                selectedRootTab = MainTab.Practice
+                                practiceBankId = scope.bankId
+                                navigateTo(MainTab.Practice, bankId = scope.bankId)
                             },
                             onOpenBatchAnalysis = { navigateTo(MainTab.BankBatchAnalysis) }
                         )
@@ -452,11 +464,11 @@ fun ShirohaAppShell() {
                         )
                         MainTab.WrongBook -> WrongBookScreen(
                             onBack = { navigateBack() },
-                            onGoPractice = { navigateRoot(MainTab.Practice) }
+                            onGoPractice = { navigateTo(MainTab.Practice, bankId = null) }
                         )
                         MainTab.Favorites -> FavoriteScreen(
                             onBack = { navigateBack() },
-                            onGoPractice = { navigateRoot(MainTab.Practice) }
+                            onGoPractice = { navigateTo(MainTab.Practice, bankId = null) }
                         )
                         MainTab.Records -> RecordsScreen(
                             onBack = { navigateBack() },
