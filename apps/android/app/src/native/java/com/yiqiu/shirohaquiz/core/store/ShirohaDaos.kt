@@ -107,6 +107,18 @@ interface ReviewLogDao {
     @Insert
     fun insert(item: ReviewLogEntity): Long
 
+    /**
+     * 插件上报真实耗时：只更新该题**最近一条**日志的 durationMs。
+     *
+     * review_log 设计为 append-only，唯一允许的原地更新就是补全耗时字段：
+     * 交卷时先写一条 durationMs=0 的日志，插件随后上报真实值补上，不新增行。
+     */
+    @Query(
+        "UPDATE review_log SET durationMs = :durationMs WHERE id = " +
+            "(SELECT id FROM review_log WHERE questionId = :questionId ORDER BY reviewTime DESC, id DESC LIMIT 1)"
+    )
+    fun updateLatestDuration(questionId: String, durationMs: Long): Int
+
     @Query("DELETE FROM review_log")
     fun clear()
 }

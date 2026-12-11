@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -307,6 +309,12 @@ private fun MathWebText(
         var measurement by remember(generation) { mutableStateOf<MathRenderResult?>(null) }
         val cachedHeightDp = remember(generation) { MathHeightCache.get(layout) }
         val result = measurement
+        // 渲染完成时做 120ms 淡入：配合占位高度，肉眼看不到「从空白到公式」的突变
+        val webAlpha by animateFloatAsState(
+            targetValue = if (result == null) 0f else 1f,
+            animationSpec = tween(durationMillis = 120),
+            label = "mathFadeIn"
+        )
         val scrollState = key(rawText) { rememberScrollState() }
 
         Box(Modifier.fillMaxWidth()) {
@@ -360,7 +368,7 @@ private fun MathWebText(
                                 ?: cachedHeightDp.takeIf { it > 0 }
                                 ?: placeholderHeightPx).dp
                         )
-                        .alpha(if (result == null) 0f else 1f)
+                        .alpha(webAlpha)
                 )
             }
         }

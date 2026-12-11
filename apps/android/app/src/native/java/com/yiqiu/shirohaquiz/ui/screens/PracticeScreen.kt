@@ -139,6 +139,7 @@ import com.yiqiu.shirohaquiz.ui.components.StatusChip
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import com.yiqiu.shirohaquiz.ui.components.MathText
 import com.yiqiu.shirohaquiz.ui.components.MathTextPrefetch
+import com.yiqiu.shirohaquiz.ui.text.MathOffscreenRenderHost
 import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -191,6 +192,18 @@ fun PracticeScreen(
         val index = practiceQuestions.indexOfFirst { it.id == question?.id }
         practiceQuestions.getOrNull(index + 1)?.let { next ->
             listOfNotNull(next.question, next.analysis.takeIf { it.isNotBlank() })
+        }.orEmpty()
+    }
+    // 停留超过 1 秒后再把 N+2 也排进离屏渲染，快速连翻时不会抢先占满池子
+    var prefetchFollowingTexts by remember(question?.number, question?.id) {
+        mutableStateOf(emptyList<String>())
+    }
+    LaunchedEffect(question?.number, question?.id, practiceQuestions.size) {
+        prefetchFollowingTexts = emptyList()
+        kotlinx.coroutines.delay(1_000)
+        val index = practiceQuestions.indexOfFirst { it.id == question?.id }
+        prefetchFollowingTexts = practiceQuestions.getOrNull(index + 2)?.let { later ->
+            listOfNotNull(later.question, later.analysis.takeIf { it.isNotBlank() })
         }.orEmpty()
     }
     val result = QuizRepository.practiceLastResult
@@ -452,12 +465,23 @@ fun PracticeScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
     ) {
-        if (isPracticeRunning && prefetchNextTexts.isNotEmpty()) {
-            MathTextPrefetch(
-                texts = prefetchNextTexts,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyLarge
-            )
+        if (isPracticeRunning) {
+            // 1dp 完全透明的真实挂载容器：让预取 WebView 真正 attach 到窗口完成光栅化
+            MathOffscreenRenderHost()
+            if (prefetchNextTexts.isNotEmpty()) {
+                MathTextPrefetch(
+                    texts = prefetchNextTexts,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
+            if (prefetchFollowingTexts.isNotEmpty()) {
+                MathTextPrefetch(
+                    texts = prefetchFollowingTexts,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+            }
         }
         Column(
             modifier = if (!isPracticeRunning) {
@@ -820,6 +844,7 @@ fun PracticeScreen(
                 temporaryReferenceAnswerText = temporaryAnswerText
             )
             if (submitted != null) {
+                runCatching { com.yiqiu.shirohaquiz.ui.text.MathPluginHost.notifyAnswer(submitted.correct) }
                 if (wasResolvingUnsubmitted) {
                     if (QuizRepository.practiceUnsubmittedQuestionIndexes().isEmpty()) {
                         isUnsubmittedReviewMode = false

@@ -58,6 +58,14 @@ class MainActivity : ComponentActivity() {
         com.yiqiu.shirohaquiz.sync.webdav.sync.WebDavColdStartSync.trigger(applicationContext)
         // 公式引擎预热：把 KaTeX 页面与字体提前加载进复用池，首屏含公式的题目即可直接注入。
         runCatching { com.yiqiu.shirohaquiz.ui.text.MathWebViewPool.prewarm(applicationContext) }
+        // 插件体系：桥 + 插件来源（工作区 plugins/ 优先，回退 assets/plugins）
+        runCatching {
+            com.yiqiu.shirohaquiz.ui.text.MathPluginHost.bridge =
+                com.yiqiu.shirohaquiz.plugins.QuizPluginBridge(applicationContext)
+            com.yiqiu.shirohaquiz.ui.text.MathPluginHost.loader = {
+                com.yiqiu.shirohaquiz.plugins.PluginRepository.loadBundle(applicationContext)
+            }
+        }
         LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
         applyStatusBarTheme(QuizRepository.darkThemeEnabled)
         setContent {

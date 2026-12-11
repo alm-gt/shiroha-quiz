@@ -40,6 +40,7 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var pageReady = false
+    private var pluginsInjected = false
     private var loadRequested = false
     private var pendingScript: String? = null
     private var pendingGeneration = 0
@@ -89,6 +90,7 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         }
 
         addJavascriptInterface(bridge, JS_BRIDGE_NAME)
+        addJavascriptInterface(MathPluginHost.JsBridge(), MathPluginHost.JS_BRIDGE_NAME)
 
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -114,6 +116,11 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (isDisposed || url != PAGE_URL) return
                 pageReady = true
+                // 页面（含 KaTeX 字体）就绪后再注入插件，保证 CSS/JS 能改到已排版的内容
+                if (!pluginsInjected) {
+                    pluginsInjected = true
+                    MathPluginHost.inject(view ?: this@MathWebView)
+                }
                 flushPending()
             }
 
@@ -218,28 +225,25 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         flushPending()
     }
 
-    /** 是否允许「脱离窗口」渲染（预取专用）。 */
-    private var detachedRenderAllowed = false
-
     /**
      * 预热：只把 KaTeX 页面与字体加载进 WebView，不渲染任何文本。
      * 取用时 `pageReady` 已经为 true，第一次 [render] 只需一次 `evaluateJavascript`，省掉整页加载。
      */
+    /** 把交卷结果发给页面里的插件钩子。 */
+    fun emitAnswer(correct: Boolean) {
+        if (isDisposed || !pageReady) return
+        runCatching {
+            evaluateJavascript(
+                "window.ShirohaPlugin && window.ShirohaPlugin.emitAnswer(${if (correct) "true" else "false"});",
+                null
+            )
+        }
+    }
+
     fun preparePage() {
         if (isDisposed || loadRequested) return
         loadRequested = true
         runCatching { loadUrl(PAGE_URL) }.onFailure { fail("failed to preload math page", it) }
-    }
-
-    /**
-     * 预取渲染：允许在没有 attach 到窗口的情况下跑 JS 并回传高度。
-     *
-     * 屏幕外的预取视图不会真正上屏，Chromium 仍然会完成布局与 KaTeX 排版，
-     * `getBoundingClientRect` 拿到的高度可以直接复用到展示位。
-     */
-    fun renderDetached(script: String, generation: Int, callback: (MathRenderResult?) -> Unit) {
-        detachedRenderAllowed = true
-        render(script, generation, callback)
     }
 
     fun render(script: String, generation: Int, callback: (MathRenderResult?) -> Unit) {
@@ -267,7 +271,7 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
 
     private fun flushPending() {
         val script = pendingScript ?: return
-        if (!pageReady || (!isAttachedToWindow && !detachedRenderAllowed)) return
+        if (!pageReady || !isAttachedToWindow) return
         val generation = pendingGeneration
         pendingScript = null
         runCatching {

@@ -86,6 +86,13 @@ internal object MathWebViewPool {
         }
     }
 
+    /** 向所有活跃 WebView 广播交卷结果（插件钩子用）。 */
+    fun notifyAnswer(correct: Boolean) {
+        active.toList().forEach { view ->
+            runCatching { view.emitAnswer(correct) }
+        }
+    }
+
     private fun trimOverflow() {
         while (idle.size > MathRenderSettings.maxIdleWebViews) {
             idle.removeFirst().dispose()

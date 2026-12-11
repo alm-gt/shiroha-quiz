@@ -229,6 +229,27 @@ fun DataManagementScreen(
     var showBankExportDialog by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
     var selectedBankIds by remember { mutableStateOf(QuizRepository.banks.map { it.id }.toSet()) }
+    var vaultLabel by remember {
+        mutableStateOf(com.yiqiu.shirohaquiz.core.vault.VaultWorkspace.displayName(context))
+    }
+    var pluginSource by remember {
+        mutableStateOf(com.yiqiu.shirohaquiz.plugins.PluginRepository.sourceLabel(context))
+    }
+
+    val vaultLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = com.yiqiu.shirohaquiz.core.vault.VaultWorkspace.setTreeUri(context, uri)
+        com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
+        vaultLabel = com.yiqiu.shirohaquiz.core.vault.VaultWorkspace.displayName(context)
+        pluginSource = com.yiqiu.shirohaquiz.plugins.PluginRepository.sourceLabel(context)
+        statusText = if (ok) {
+            "工作区已设为：${vaultLabel ?: "所选目录"}（插件取自 plugins/ 文件夹）"
+        } else {
+            "已选择目录，但系统未授予持久权限；重启后可能失效。"
+        }
+    }
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -315,6 +336,46 @@ fun DataManagementScreen(
                 subtitle = "删除本地全部数据，需二次确认",
                 icon = Icons.Rounded.Delete,
                 onClick = { showClearDialog = true }
+            )
+        }
+
+        SettingsGroup(
+            title = "工作区与插件",
+            footer = "工作区目录下的 plugins/ 存放 .css / .js 插件，保存后重新进入题目即生效。"
+        ) {
+            SettingsItem(
+                title = "设置工作区",
+                subtitle = vaultLabel?.let { "当前：$it" } ?: "未设置，使用内置插件",
+                icon = Icons.Rounded.Settings,
+                showChevron = true,
+                onClick = { vaultLauncher.launch(null) }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "重新加载插件",
+                subtitle = "当前来源：$pluginSource",
+                icon = Icons.Rounded.Tune,
+                onClick = {
+                    com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
+                    val count = runCatching {
+                        val bundle = com.yiqiu.shirohaquiz.plugins.PluginRepository.loadBundle(context)
+                        bundle.css.size + bundle.js.size
+                    }.getOrDefault(0)
+                    statusText = if (count == 0) "没有找到插件文件。" else "已加载 $count 个插件文件。"
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "清除工作区授权",
+                subtitle = "恢复为内置插件",
+                icon = Icons.Rounded.Delete,
+                onClick = {
+                    com.yiqiu.shirohaquiz.core.vault.VaultWorkspace.clear(context)
+                    com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
+                    vaultLabel = null
+                    pluginSource = "内置"
+                    statusText = "已清除工作区，插件回退到内置版本。"
+                }
             )
         }
 

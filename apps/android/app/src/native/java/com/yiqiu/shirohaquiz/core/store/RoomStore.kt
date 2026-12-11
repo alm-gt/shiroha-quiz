@@ -241,6 +241,14 @@ object RoomStore {
             .getOrDefault(false)
     }
 
+    /** 插件上报真实耗时（同步版，供 WebView 桥接线程调用）。 */
+    fun updateLatestReviewDurationBlocking(questionId: String, durationMs: Long): Boolean {
+        val db = database ?: return false
+        return runCatching {
+            db.reviewLogDao().updateLatestDuration(questionId, durationMs) > 0
+        }.onFailure { lastError = "更新单题耗时失败：${it.message}" }.getOrDefault(false)
+    }
+
     fun reviewLogCount(): Int = runCatching {
         database?.reviewLogDao()?.count() ?: 0
     }.getOrDefault(0)

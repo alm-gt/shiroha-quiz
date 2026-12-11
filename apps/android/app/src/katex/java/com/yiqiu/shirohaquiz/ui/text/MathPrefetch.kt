@@ -10,6 +10,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
@@ -23,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
 
 /** 一次预取任务：目标布局键 + 已构建好的注入脚本。 */
 internal data class MathPrefetchTarget(
@@ -82,27 +87,55 @@ internal class MathPrefetchController(
     }
 }
 
-/** 预取用的「脱离屏幕」渲染器：借池里的 WebView 渲一遍，只取高度写缓存。 */
+/**
+ * 预取宿主：刷题页里那个 1x1、完全透明的 AndroidView 容器。
+ *
+ * 为什么必须真实挂载：Chromium 对未 attach 到窗口的 WebView 会挂起渲染/栅格化，
+ * 之前的「脱离窗口渲染」只能拿到排版盒模型，字体与绘制并未真正完成。
+ * 这里把预取 WebView 真正 addView 进一个 1dp 大小、被父级 clip 掉的容器，
+ * 系统认为它在屏幕上，于是完整排版 + 光栅化；容器只有像素级可见，用户看不到。
+ */
+internal object MathOffscreenHost {
+    private var host: java.lang.ref.WeakReference<android.view.ViewGroup>? = null
+
+    fun attach(container: android.view.ViewGroup) {
+        host = java.lang.ref.WeakReference(container)
+    }
+
+    fun detach(container: android.view.ViewGroup) {
+        if (host?.get() === container) host = null
+    }
+
+    fun view(): android.view.ViewGroup? = host?.get()?.takeIf { it.isAttachedToWindow }
+}
+
+/** 预取渲染器：借池里的 WebView，挂到离屏宿主上真实渲染，只取高度写缓存。 */
 internal class MathWebPrefetcher(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val density = context.resources.displayMetrics.density
     val controller = MathPrefetchController(scope, maxDepth = PREFETCH_DEPTH) { target ->
-        renderDetached(target)
+        renderAttached(target)
     }
 
-    private suspend fun renderDetached(target: MathPrefetchTarget) {
+    private suspend fun renderAttached(target: MathPrefetchTarget) {
+        val host = MathOffscreenHost.view() ?: return
         val webView = MathWebViewPool.obtain(context) ?: return
+        val widthPx = (target.key.widthDp * density).toInt().coerceAtLeast(1)
+        val params = android.view.ViewGroup.LayoutParams(widthPx, OFFSCREEN_HEIGHT_PX)
         suspendCancellableCoroutine { cont ->
             var settled = false
             fun finish() {
                 if (settled) return
                 settled = true
+                runCatching { host.removeView(webView) }
                 MathWebViewPool.recycle(webView)
                 if (cont.isActive) cont.resume(Unit)
             }
             cont.invokeOnCancellation { finish() }
             try {
-                webView.renderDetached(target.script, MathRenderSequence.next()) { result ->
+                host.addView(webView, params)
+                webView.render(target.script, MathRenderSequence.next()) { result ->
                     result?.let { MathHeightCache.put(target.key, it.heightPx) }
                     finish()
                 }
@@ -117,6 +150,9 @@ internal class MathWebPrefetcher(private val context: Context) {
     companion object {
         /** 预取深度：严格 1，避免离屏 WebView 堆积导致 OOM。 */
         const val PREFETCH_DEPTH = 1
+
+        /** 离屏 WebView 的布局高度：足够放下一屏文本，超出部分会被父级 clip 掉。 */
+        const val OFFSCREEN_HEIGHT_PX = 4000
     }
 }
 
@@ -230,3 +266,44 @@ private fun androidx.compose.ui.text.style.TextAlign?.toCssAlignName(): String =
     androidx.compose.ui.text.style.TextAlign.Justify -> "justify"
     else -> "left"
 }
+/** 测试与自检用的锚点。 */
+internal const val MATH_OFFSCREEN_HOST_TAG = "shiroha-math-offscreen-host"
+
+/**
+ * 刷题页里的离屏渲染宿主：1dp 见方、完全透明、不接触摸，只为把预取 WebView 真正挂到窗口上。
+ *
+ * 放在题目区域之前、尺寸极小，因此不会挤动布局，也不会参与点击与滚动。
+ */
+@Composable
+internal fun MathOffscreenRenderHost(modifier: Modifier = Modifier) {
+    if (!MathRenderSettings.enabled || !MathRenderSettings.webViewEngineEnabled) return
+    val density = LocalDensity.current
+    val size = with(density) { 1.dp.roundToPx().coerceAtLeast(1) }
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx ->
+            android.widget.FrameLayout(ctx).apply {
+                clipChildren = true
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                isClickable = false
+                isFocusable = false
+                setPadding(0, 0, 0, 0)
+            }
+        },
+        modifier = modifier
+            .size(1.dp)
+            .androidxAlphaZero()
+            .testTag(MATH_OFFSCREEN_HOST_TAG)
+            .pointerInput(Unit) { /* 吃掉指针，避免误触，也不消费事件 */ },
+        update = { container ->
+            // 用 px 尺寸兜底，避免某些设备上 1dp 取整为 0 导致 attach 失败
+            if (container.width == 0) container.minimumWidth = size
+            MathOffscreenHost.attach(container)
+        },
+        onRelease = { container ->
+            MathOffscreenHost.detach(container)
+            container.removeAllViews()
+        }
+    )
+}
+
+private fun Modifier.androidxAlphaZero(): Modifier = this.alpha(0f)
