@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import com.yiqiu.shirohaquiz.core.scheduler.FsrsAdapter
 import com.yiqiu.shirohaquiz.core.store.RoomStore
+import com.yiqiu.shirohaquiz.core.text.HtmlRenderPolicy
+import com.yiqiu.shirohaquiz.core.text.HtmlRenderSettings
 import com.yiqiu.shirohaquiz.core.scheduler.FsrsCardState
 import com.yiqiu.shirohaquiz.importer.model.ClozeItem
 import com.yiqiu.shirohaquiz.importer.model.ClozeSupport
@@ -199,6 +201,7 @@ object QuizRepository {
     private const val KEY_WRONG_BOOK = "wrong_book"
     private const val KEY_FSRS_STATES = "fsrs_states"
     private const val KEY_FSRS_RETENTION = "fsrs_desired_retention"
+    private const val KEY_HTML_RENDER_POLICY = "html_render_policy"
     private const val KEY_ROOM_MIGRATION_DONE = "room_migration_done_v1"
     private const val KEY_FOLDERS = "quiz_folders"
     private const val KEY_SLASHED_QUESTIONS = "slashed_questions"
@@ -338,6 +341,10 @@ object QuizRepository {
 
     /** FSRS 目标保留率：70% ~ 97%，默认 90%。改值会立即影响后续调度。 */
     var fsrsDesiredRetention by mutableStateOf(FsrsAdapter.DEFAULT_RETENTION)
+        private set
+
+    /** 全局 HTML 渲染策略：智能 / 轻量 / 关闭。 */
+    var htmlRenderPolicy by mutableStateOf(HtmlRenderPolicy.SMART)
         private set
     var wrongBookScopeMode by mutableStateOf(WRONG_BOOK_SCOPE_ALL_BANKS)
         private set
@@ -582,6 +589,8 @@ object QuizRepository {
             prefs.getString(KEY_FSRS_RETENTION, null)?.toDoubleOrNull() ?: FsrsAdapter.DEFAULT_RETENTION
         )
         FsrsAdapter.configure(fsrsDesiredRetention)
+        htmlRenderPolicy = HtmlRenderPolicy.fromKey(prefs.getString(KEY_HTML_RENDER_POLICY, null))
+        HtmlRenderSettings.policy = htmlRenderPolicy
         wrongBookScopeMode = normalizeWrongBookScopeMode(
             prefs.getString(KEY_WRONG_BOOK_SCOPE_MODE, WRONG_BOOK_SCOPE_ALL_BANKS) ?: WRONG_BOOK_SCOPE_ALL_BANKS
         )
@@ -2195,6 +2204,16 @@ object QuizRepository {
      * 只影响之后的调度：卡片的 stability/difficulty 不变，
      * 但下一次复习间隔会按新保留率重算。
      */
+    fun setHtmlRenderPolicy(context: Context, policy: HtmlRenderPolicy) {
+        appContext = context.applicationContext
+        htmlRenderPolicy = policy
+        HtmlRenderSettings.policy = policy
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_HTML_RENDER_POLICY, policy.key)
+            .apply()
+    }
+
     fun setFsrsDesiredRetention(context: Context, retention: Double) {
         appContext = context.applicationContext
         val clean = FsrsAdapter.normalizeRetention(retention)

@@ -262,7 +262,8 @@ fun ShirohaAppShell() {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (!useSideNavigation) {
+                // 二级页沉浸：只有三个根 Tab 才显示底栏，其余页面只留顶部返回
+                if (!useSideNavigation && currentTab.showInBottomBar) {
                     Column {
                         val documentTask = DocumentRecognitionManager.task
                         if (
@@ -314,7 +315,7 @@ fun ShirohaAppShell() {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useSideNavigation) {
+                if (useSideNavigation && currentTab.showInBottomBar) {
                     ShirohaSideNavigation(
                         selectedTab = selectedRootTab,
                         onTabClick = { tab ->

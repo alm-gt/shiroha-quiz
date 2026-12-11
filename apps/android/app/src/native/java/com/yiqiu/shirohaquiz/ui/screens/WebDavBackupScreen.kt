@@ -16,6 +16,10 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,8 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.sync.webdav.*
+import com.yiqiu.shirohaquiz.sync.webdav.sync.WebDavColdStartSync
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
@@ -60,6 +66,8 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     var restoreMode by remember { mutableStateOf(WebDavRestoreMode.IMPORT_COPY) }
     var confirmOverwrite by remember { mutableStateOf(false) }
     var saveFileName by remember { mutableStateOf("shiroha_cloud_backup.zip") }
+    var syncing by remember { mutableStateOf(false) }
+    var syncMessage by remember { mutableStateOf<String?>(null) }
     val busy = task?.stage == WebDavTaskStage.RUNNING || task?.stage == WebDavTaskStage.CANCELLING
     val saveDownload = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val source = downloaded
@@ -86,16 +94,45 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)) {
         ShirohaHeader(kicker = "Cloud", title = "云端备份", subtitle = "通过自己的 WebDAV 保存与恢复完整备份。")
         GlassCard {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("差分同步", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "本地优先：先渲染本机数据，后台只比对文件属性（etag / 修改时间 / 大小），" +
+                        "3 秒无响应即放弃本轮，不阻塞使用。",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    syncMessage ?: "点击右侧按钮立即对账一次。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(enabled = !busy && !syncing, onClick = {
+                    syncing = true
+                    scope.launch {
+                        syncMessage = try {
+                            withContext(Dispatchers.IO) { WebDavColdStartSync.syncNow(context) }.message
+                        } catch (error: Exception) {
+                            "同步失败：${error.message}"
+                        } finally {
+                            syncing = false
+                        }
+                    }
+                }) { Text(if (syncing) "对账中…" else "立即对账") }
+            }
+        }
+        GlassCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("连接配置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(endpoint, { endpoint = it }, label = { Text("HTTPS 服务地址") }, enabled = !busy,
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(username, { username = it }, label = { Text("用户名") }, enabled = !busy,
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(if (manager.hasPassword()) "应用密码（留空保留已保存密码）" else "应用密码") },
-                    enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(directory, { directory = it }, label = { Text("远程目录") }, enabled = !busy,
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                WebDavFlatField(endpoint, { endpoint = it }, label = "HTTPS 服务地址", enabled = !busy)
+                WebDavFlatField(username, { username = it }, label = "用户名", enabled = !busy)
+                WebDavFlatField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = if (manager.hasPassword()) "应用密码（留空保留已保存密码）" else "应用密码",
+                    enabled = !busy,
+                    password = true
+                )
+                WebDavFlatField(directory, { directory = it }, label = "远程目录", enabled = !busy)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(rememberPassword, { rememberPassword = it }, enabled = !busy)
                     Text("加密保存应用密码到本机", style = MaterialTheme.typography.bodyMedium)
@@ -211,4 +248,33 @@ internal fun webDavActionLabel(kind: WebDavTaskKind): String = when (kind) {
     WebDavTaskKind.RESTORE -> "恢复题库内容"
     WebDavTaskKind.DELETE -> "删除云端备份"
     WebDavTaskKind.CLEAN_CACHE -> "清理临时缓存"
+}
+
+/** 扁平输入框：无描边、16dp 圆角、浅色底，和导入页保持同一套观感。 */
+@Composable
+private fun WebDavFlatField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    enabled: Boolean,
+    password: Boolean = false
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        enabled = enabled,
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
 }

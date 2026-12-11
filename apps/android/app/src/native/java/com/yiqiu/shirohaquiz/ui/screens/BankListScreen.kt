@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -35,7 +37,10 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
  * 文件夹层级由 [QuizFolder.parentId] 决定，根目录为 null；
  * 题库通过 [QuizBank.folderId] 挂在某个文件夹下（null 即根目录）。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BankListScreen(
     onBack: () -> Unit,
@@ -107,7 +113,8 @@ fun BankListScreen(
     var renameBankText by remember { mutableStateOf("") }
     var moveBankTarget by remember { mutableStateOf<QuizBank?>(null) }
     var deleteBankTarget by remember { mutableStateOf<QuizBank?>(null) }
-    var fabMenuExpanded by remember { mutableStateOf(false) }
+    var showCreateSheet by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     if (showCreateFolderDialog) {
         AlertDialog(
@@ -370,27 +377,55 @@ fun BankListScreen(
             }
         }
 
-        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
-            ExtendedFloatingActionButton(
-                text = { Text("新建") },
-                icon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
-                onClick = { fabMenuExpanded = true }
-            )
-            DropdownMenu(expanded = fabMenuExpanded, onDismissRequest = { fabMenuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text("新建文件夹") },
-                    leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
+        FloatingActionButton(
+            onClick = { showCreateSheet = true },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp),
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = "新建")
+        }
+    }
+
+    if (showCreateSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showCreateSheet = false },
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "新建",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+                SettingsItem(
+                    title = "新建文件夹",
+                    subtitle = if (currentFolderId == null) "在根目录创建" else "在“${path.lastOrNull()?.name.orEmpty()}”中创建",
+                    icon = Icons.Rounded.CreateNewFolder,
+                    showChevron = false,
                     onClick = {
-                        fabMenuExpanded = false
+                        showCreateSheet = false
                         createFolderName = ""
                         showCreateFolderDialog = true
                     }
                 )
-                DropdownMenuItem(
-                    text = { Text("导入题库") },
-                    leadingIcon = { Icon(Icons.Rounded.UploadFile, contentDescription = null) },
+                SettingsItem(
+                    title = "导入题库",
+                    subtitle = "从文件或粘贴文本导入",
+                    icon = Icons.Rounded.UploadFile,
+                    showChevron = false,
                     onClick = {
-                        fabMenuExpanded = false
+                        showCreateSheet = false
                         onOpenImport()
                     }
                 )

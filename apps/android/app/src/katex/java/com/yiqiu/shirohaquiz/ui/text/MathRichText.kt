@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import com.yiqiu.shirohaquiz.core.text.HtmlRenderPolicy
+import com.yiqiu.shirohaquiz.core.text.HtmlRenderSettings
+import com.yiqiu.shirohaquiz.core.text.HtmlTextDetector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +72,33 @@ internal fun MathRichText(
     // 第一道闸：纯文本题（绝大多数）在这里直接落地，不做切分、不 trim、不建 WebView。
     // 定界符只有 $、\(、\[ 三种，一次 indexOf 的成本远低于创建 WebView。
     val maybeMath = remember(text) { LatexSegmenter.looksLikeMathSource(text) }
+    val hasHtml = remember(text) { !maybeMath && HtmlTextDetector.containsHtml(text) }
+
+    if (hasHtml) {
+        // 富文本分支：公式优先，但没有公式时按用户选择的 HTML 策略处理
+        val htmlPolicy = HtmlRenderSettings.policy
+        val rendered = remember(text, htmlPolicy) {
+            if (htmlPolicy == HtmlRenderPolicy.OFF) {
+                null
+            } else {
+                HtmlAnnotatedRenderer.render(text, htmlPolicy)
+            }
+        }
+        Text(
+            text = rendered ?: AnnotatedString(text),
+            modifier = modifier,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            textAlign = textAlign,
+            maxLines = maxLines,
+            overflow = overflow,
+            style = style
+        )
+        return
+    }
+
     if (!maybeMath || !MathRenderSettings.enabled) {
         Text(
             text = if (!MathRenderSettings.enabled) LatexDisplayFormatter.format(text) else formatPlainMathText(text),

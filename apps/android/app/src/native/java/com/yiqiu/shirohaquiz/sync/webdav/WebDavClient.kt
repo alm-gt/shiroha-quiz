@@ -196,6 +196,59 @@ class WebDavClient(
         }
     }
 
+    // ---------------------------------------------------------------- 差分同步
+
+    /** 差分对账专用：Depth 1 只读清单，一次请求拿全目录的 etag / lastmodified / size。 */
+    fun listForSync(cancellation: WebDavCancellation = WebDavCancellation()): List<WebDavResource> =
+        propfind(directoryUrl, 1, cancellation).filterNot { it.isDirectory }
+
+    /** 整文件读取（受大小上限保护）。对账阶段已用 etag/size 判等，这里不再要求文件名内嵌 SHA。 */
+    fun downloadForSync(name: String, cancellation: WebDavCancellation = WebDavCancellation()): ByteArray {
+        requireOwnedName(name)
+        return withResponse(downloadRequest(name, null), cancellation) { response ->
+            if (response.code != 200) failHttp(response.code)
+            boundedBytes(response, maxBackupBytes, cancellation)
+        }
+    }
+
+    /**
+     * 整文件写入：先 PUT 到 `.uploading` 临时名，成功后再 MOVE 覆盖目标名，
+     * 远端永远不会出现写了一半的可见文件。返回响应里的 ETag（服务端可能不给）。
+     */
+    fun uploadForSync(
+        name: String,
+        bytes: ByteArray,
+        cancellation: WebDavCancellation = WebDavCancellation()
+    ): String? {
+        requireOwnedName(name)
+        require(bytes.isNotEmpty() && bytes.size.toLong() <= maxBackupBytes) { "待同步内容为空或超过大小限制。" }
+        val temporary = WebDavPaths.safeFileName("$name.uploading")
+        var moved = false
+        try {
+            withResponse(request(fileUrl(temporary), "PUT", bytes.toRequestBody(BINARY)), cancellation) { response ->
+                if (response.code !in setOf(200, 201, 204)) failHttp(response.code)
+            }
+            val destination = directoryUrl.newBuilder().addPathSegment(WebDavPaths.safeFileName(name)).build()
+            var etag: String? = null
+            withResponse(
+                request(fileUrl(temporary), "MOVE").newBuilder()
+                    .header("Destination", destination.toString())
+                    .header("Overwrite", "T")
+                    .build(),
+                cancellation
+            ) { response ->
+                if (response.code !in setOf(201, 204)) failHttp(response.code)
+                etag = response.header("ETag")
+            }
+            moved = true
+            return etag
+        } finally {
+            if (!moved && !cancellation.isCancelled) {
+                runCatching { deleteOwnedFile(temporary, cancellation) }
+            }
+        }
+    }
+
     /** Used only for bounded sidecar/index data, never for backup file bodies. */
     fun readMetadata(fileName: String, cancellation: WebDavCancellation = WebDavCancellation()): ByteArray? {
         require(fileName == "manifest.json" || (fileName.startsWith("shiroha-quiz-backup-") && fileName.endsWith(".meta.json")))

@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.R
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.state.QuizBank
+import com.yiqiu.shirohaquiz.core.text.HtmlRenderPolicy
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
@@ -523,7 +524,21 @@ fun AppearancePreferenceScreen(
             )
         }
 
-        SettingsGroup(title = "阅读显示") {
+        SettingsGroup(
+            title = "阅读显示",
+            footer = "HTML 渲染策略只影响不带公式的富文本题干与解析；含公式的题目始终用公式引擎渲染。"
+        ) {
+            SettingsSegmentedItem(
+                title = "HTML 渲染策略",
+                subtitle = HtmlRenderPolicy.entries.joinToString(" / ") { it.label } + "：" +
+                    QuizRepository.htmlRenderPolicy.summary,
+                options = HtmlRenderPolicy.entries.map { it.label },
+                selectedIndex = HtmlRenderPolicy.entries.indexOf(QuizRepository.htmlRenderPolicy),
+                onSelected = { index ->
+                    QuizRepository.setHtmlRenderPolicy(context, HtmlRenderPolicy.entries[index])
+                }
+            )
+            SettingsItemDivider()
             SettingsSegmentedItem(
                 title = "题干字号",
                 subtitle = "调整练习和考试的题干大小。",

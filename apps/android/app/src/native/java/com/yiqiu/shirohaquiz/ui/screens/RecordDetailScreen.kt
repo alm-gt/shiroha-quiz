@@ -305,7 +305,7 @@ private fun QuestionResultCard(
         }
         if (question.analysis.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
-            Text(
+            MathText(
                 text = "解析：${question.analysis}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium

@@ -54,6 +54,8 @@ class MainActivity : ComponentActivity() {
         QuizRepository.init(applicationContext)
         DocumentRecognitionManager.init(applicationContext)
         com.yiqiu.shirohaquiz.sync.webdav.WebDavAutoBackup.schedule(applicationContext)
+        // 冷启动差分对账：本地 Room 数据先渲染，网络在后台跑，3 秒超时即放弃。
+        com.yiqiu.shirohaquiz.sync.webdav.sync.WebDavColdStartSync.trigger(applicationContext)
         LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
         applyStatusBarTheme(QuizRepository.darkThemeEnabled)
         setContent {

@@ -77,6 +77,8 @@ class RoomMigrationTest {
         // 故意答错，触发 FSRS Again 调度，留下 fsrsStates 与一条 review_log
         QuizRepository.toggleAnswer("B", multiple = false)
         assertNotNull(QuizRepository.submitPracticeQuestion())
+        // Room 镜像是异步的：先等它写空，基线计数才稳定（否则整包并发跑时会出现假失败）。
+        assertTrue("种子数据应完成镜像落库", RoomStore.awaitIdle())
         return bank.id
     }
 
