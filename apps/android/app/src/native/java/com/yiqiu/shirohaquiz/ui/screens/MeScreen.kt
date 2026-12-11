@@ -68,7 +68,12 @@ import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.R
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.state.QuizBank
+import com.yiqiu.shirohaquiz.api.LocalApiController
+import com.yiqiu.shirohaquiz.api.LocalApiSettings
 import com.yiqiu.shirohaquiz.core.text.HtmlRenderPolicy
+import com.yiqiu.shirohaquiz.inbox.InboxImportLog
+import com.yiqiu.shirohaquiz.inbox.InboxImporter
+import com.yiqiu.shirohaquiz.plugins.PluginRepository
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
@@ -235,6 +240,32 @@ fun DataManagementScreen(
     var pluginSource by remember {
         mutableStateOf(com.yiqiu.shirohaquiz.plugins.PluginRepository.sourceLabel(context))
     }
+    var pluginCatalog by remember {
+        mutableStateOf(com.yiqiu.shirohaquiz.plugins.PluginRepository.listPlugins(context))
+    }
+    var inboxLogs by remember {
+        mutableStateOf(com.yiqiu.shirohaquiz.inbox.InboxImportLog.entries(context))
+    }
+    var showImportLogDialog by remember { mutableStateOf(false) }
+    var apiEnabled by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.enabled(context)) }
+    var apiRunning by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiController.isRunning()) }
+    var apiIp by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiController.lanIp()) }
+    var apiToken by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.token(context)) }
+    val scope = rememberCoroutineScope()
+
+    fun reloadPlugins(): Int {
+        com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
+        pluginCatalog = com.yiqiu.shirohaquiz.plugins.PluginRepository.listPlugins(context)
+        pluginSource = com.yiqiu.shirohaquiz.plugins.PluginRepository.sourceLabel(context)
+        val (css, js) = com.yiqiu.shirohaquiz.plugins.PluginRepository.enabledCounts(context)
+        return css + js
+    }
+
+    fun togglePlugin(name: String, enabled: Boolean) {
+        com.yiqiu.shirohaquiz.plugins.PluginSettings.setEnabled(context, name, enabled)
+        reloadPlugins()
+        statusText = "${if (enabled) "已启用" else "已关闭"}：$name"
+    }
 
     val vaultLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -244,6 +275,7 @@ fun DataManagementScreen(
         com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
         vaultLabel = com.yiqiu.shirohaquiz.core.vault.VaultWorkspace.displayName(context)
         pluginSource = com.yiqiu.shirohaquiz.plugins.PluginRepository.sourceLabel(context)
+        pluginCatalog = com.yiqiu.shirohaquiz.plugins.PluginRepository.listPlugins(context)
         statusText = if (ok) {
             "工作区已设为：${vaultLabel ?: "所选目录"}（插件取自 plugins/ 文件夹）"
         } else {
@@ -339,9 +371,23 @@ fun DataManagementScreen(
             )
         }
 
+        val pluginEntries = pluginCatalog
+        val cssPlugins = pluginEntries.filter { it.type == PluginRepository.PluginType.CSS }
+        val jsPlugins = pluginEntries.filter { it.type == PluginRepository.PluginType.JS }
+        val enabledCss = cssPlugins.count { it.enabled }
+        val enabledJs = jsPlugins.count { it.enabled }
+
+        Text(
+            text = "已启用 $enabledCss 个样式，$enabledJs 个脚本",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+
         SettingsGroup(
             title = "工作区与插件",
-            footer = "工作区目录下的 plugins/ 存放 .css / .js 插件，保存后重新进入题目即生效。"
+            footer = "工作区目录下的 plugins/ 存放 .css / .js 插件，开关改动立即生效。" +
+                "支持自动导入 .txt / .md / .json / .csv / .xlsx / .docx。如需解析 PDF，请手动操作。"
         ) {
             SettingsItem(
                 title = "设置工作区",
@@ -356,12 +402,36 @@ fun DataManagementScreen(
                 subtitle = "当前来源：$pluginSource",
                 icon = Icons.Rounded.Tune,
                 onClick = {
-                    com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
-                    val count = runCatching {
-                        val bundle = com.yiqiu.shirohaquiz.plugins.PluginRepository.loadBundle(context)
-                        bundle.css.size + bundle.js.size
-                    }.getOrDefault(0)
-                    statusText = if (count == 0) "没有找到插件文件。" else "已加载 $count 个插件文件。"
+                    val count = reloadPlugins()
+                    statusText = if (count == 0) "没有找到插件文件。" else "已加载 $count 个启用的插件文件。"
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "扫描 Inbox",
+                subtitle = "手动检查工作区 inbox/ 是否有新文件",
+                icon = Icons.Rounded.FileOpen,
+                onClick = {
+                    statusText = "正在扫描 inbox/ …"
+                    scope.launch {
+                        val outcome = runCatching { InboxImporter.run(context) }.getOrNull()
+                        statusText = when {
+                            outcome == null -> "未设置工作区，无法扫描 inbox/。"
+                            outcome.isEmpty -> "inbox/ 里没有需要导入的新文件。"
+                            else -> "导入 ${outcome.importedBanks.size} 个题库，失败 ${outcome.failures.size} 个。"
+                        }
+                    }
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "导入日志",
+                subtitle = "最近 ${inboxLogs.size} 条后台导入记录",
+                icon = Icons.Rounded.Description,
+                showChevron = true,
+                onClick = {
+                    inboxLogs = InboxImportLog.entries(context)
+                    showImportLogDialog = true
                 }
             )
             SettingsItemDivider()
@@ -374,7 +444,93 @@ fun DataManagementScreen(
                     com.yiqiu.shirohaquiz.ui.text.MathPluginHost.invalidate()
                     vaultLabel = null
                     pluginSource = "内置"
+                    reloadPlugins()
                     statusText = "已清除工作区，插件回退到内置版本。"
+                }
+            )
+        }
+
+        SettingsGroup(title = "样式扩展 (CSS)", footer = if (cssPlugins.isEmpty()) null else null) {
+            if (cssPlugins.isEmpty()) {
+                SettingsItem(title = "暂无扩展", subtitle = "把 .css 文件放进工作区 plugins/ 即可", enabled = false)
+            } else {
+                cssPlugins.forEachIndexed { index, entry ->
+                    if (index > 0) SettingsItemDivider()
+                    SettingsSwitchItem(
+                        title = entry.name,
+                        checked = entry.enabled,
+                        onCheckedChange = { checked -> togglePlugin(entry.name, checked) }
+                    )
+                }
+            }
+        }
+
+        SettingsGroup(title = "功能扩展 (JS)", footer = null) {
+            if (jsPlugins.isEmpty()) {
+                SettingsItem(title = "暂无扩展", subtitle = "把 .js 文件放进工作区 plugins/ 即可", enabled = false)
+            } else {
+                jsPlugins.forEachIndexed { index, entry ->
+                    if (index > 0) SettingsItemDivider()
+                    SettingsSwitchItem(
+                        title = entry.name,
+                        checked = entry.enabled,
+                        onCheckedChange = { checked -> togglePlugin(entry.name, checked) }
+                    )
+                }
+            }
+        }
+
+        SettingsGroup(
+            title = "AI 控制接口 (Local API)",
+            footer = "局域网内可访问：GET /api/v1/status、GET /api/v1/banks、POST /api/v1/import、" +
+                "POST /api/v1/sync、POST /api/v1/plugins。所有请求需要 Authorization: Bearer <令牌>。"
+        ) {
+            SettingsSwitchItem(
+                title = "启用本地接口",
+                subtitle = if (apiRunning) "运行中 · ${LocalApiSettings.DEFAULT_PORT} 端口" else "已关闭",
+                checked = apiEnabled,
+                onCheckedChange = { checked ->
+                    LocalApiSettings.setEnabled(context, checked)
+                    val ok = if (checked) LocalApiController.start(context) else run { LocalApiController.stop(); true }
+                    apiEnabled = checked
+                    apiRunning = LocalApiController.isRunning()
+                    apiIp = LocalApiController.lanIp()
+                    statusText = when {
+                        !checked -> "本地接口已关闭。"
+                        ok -> "本地接口已启动：http://${apiIp ?: "127.0.0.1"}:${LocalApiSettings.DEFAULT_PORT}"
+                        else -> "启动失败：${LocalApiController.lastError ?: "端口被占用"}"
+                    }
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "局域网地址",
+                subtitle = "http://${apiIp ?: "127.0.0.1"}:${LocalApiSettings.DEFAULT_PORT}",
+                icon = Icons.Rounded.Tune
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "访问令牌",
+                subtitle = apiToken,
+                icon = Icons.Rounded.Settings,
+                showChevron = true,
+                onClick = {
+                    copyToClipboard(context, apiToken)
+                    statusText = "令牌已复制到剪贴板。"
+                }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "重置令牌",
+                subtitle = "旧令牌立即失效",
+                icon = Icons.Rounded.Delete,
+                onClick = {
+                    apiToken = LocalApiSettings.regenerateToken(context)
+                    if (LocalApiController.isRunning()) {
+                        LocalApiController.stop()
+                        LocalApiController.start(context)
+                    }
+                    statusText = "令牌已重置。"
                 }
             )
         }
@@ -429,6 +585,53 @@ fun DataManagementScreen(
             }
         )
     }
+
+    if (showImportLogDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportLogDialog = false },
+            title = { Text("Inbox 导入日志") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (inboxLogs.isEmpty()) {
+                        Text("还没有导入记录。把文件放进工作区的 inbox/ 后冷启动 App，或点「扫描 Inbox」。")
+                    } else {
+                        inboxLogs.forEach { entry ->
+                            Text(
+                                text = entry.format(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (entry.ok) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showImportLogDialog = false }) { Text("关闭") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        InboxImportLog.clear(context)
+                        inboxLogs = emptyList()
+                    }
+                ) { Text("清空日志") }
+            }
+        )
+    }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    manager.setPrimaryClip(android.content.ClipData.newPlainText("Shiroha Local API Token", text))
 }
 
 @Composable

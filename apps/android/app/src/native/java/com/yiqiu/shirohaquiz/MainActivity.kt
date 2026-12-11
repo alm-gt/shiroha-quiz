@@ -66,6 +66,10 @@ class MainActivity : ComponentActivity() {
                 com.yiqiu.shirohaquiz.plugins.PluginRepository.loadBundle(applicationContext)
             }
         }
+        // 工作区 Inbox：冷启动后台扫描（IO 解析 → 主线程落库），没有工作区时零开销。
+        com.yiqiu.shirohaquiz.inbox.InboxImporter.trigger(applicationContext)
+        // 本地控制接口：按设置开关决定是否监听 8080。
+        com.yiqiu.shirohaquiz.api.LocalApiController.syncWithSettings(applicationContext)
         LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
         applyStatusBarTheme(QuizRepository.darkThemeEnabled)
         setContent {

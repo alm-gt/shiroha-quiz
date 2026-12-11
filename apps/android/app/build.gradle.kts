@@ -185,6 +185,8 @@ dependencies {
     // FSRS 记忆算法：io.github.open-spaced-repetition:fsrs-kotlin 无凭据发布，
     // 改用同组织下的 java-fsrs（纯 Java、无 kotlin-stdlib 依赖，兼容 Kotlin 1.9.24）。
     add("nativeImplementation", "io.github.open-spaced-repetition:fsrs:1.0.0")
+    // 本地 HTTP 控制接口（Local API）：极轻量的可嵌入 HTTP 服务器
+    add("nativeImplementation", "org.nanohttpd:nanohttpd:2.3.1")
     // Room：题库 / 文件夹 / 题目 / FSRS 状态 / 复习日志的结构化存储
     add("nativeImplementation", "androidx.room:room-runtime:2.6.1")
     add("nativeImplementation", "androidx.room:room-ktx:2.6.1")

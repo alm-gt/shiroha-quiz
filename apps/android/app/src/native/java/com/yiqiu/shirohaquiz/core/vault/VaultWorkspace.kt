@@ -18,6 +18,7 @@ object VaultWorkspace {
     private const val PREFS = "shiroha_vault"
     private const val KEY_TREE_URI = "tree_uri"
     const val PLUGIN_DIR = "plugins"
+    const val INBOX_DIR = "inbox"
 
     fun treeUri(context: Context): Uri? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -68,6 +69,25 @@ object VaultWorkspace {
         val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
         val raw = docId.substringAfterLast(':').ifBlank { docId.substringAfterLast('/') }
         return Uri.decode(raw).ifBlank { null }
+    }
+
+    /** 工作区的文件系统视图；没设置工作区时返回 null。 */
+    fun workspaceFs(context: Context): WorkspaceFs? =
+        treeUri(context)?.let { SafWorkspaceFs(context, it) }
+
+    /** 确保工作区下的某个子目录存在（例如 inbox / plugins），返回其 docUri。 */
+    fun ensureDirUri(context: Context, name: String): Uri? {
+        val tree = treeUri(context) ?: return null
+        val fs = SafWorkspaceFs(context, tree)
+        val docId = fs.ensureDir(name) ?: return null
+        return DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+    }
+
+    /** 写入工作区 `plugins/<name>`；未设置工作区或写入失败返回 false。 */
+    fun writePluginFile(context: Context, name: String, bytes: ByteArray): Boolean {
+        val tree = treeUri(context) ?: return false
+        if (name.contains('/') || name.contains('\\')) return false
+        return SafWorkspaceFs(context, tree).writeFile(PLUGIN_DIR, name, bytes)
     }
 
     /** 工作区里的 plugins 目录；没设置工作区时返回 null。 */
