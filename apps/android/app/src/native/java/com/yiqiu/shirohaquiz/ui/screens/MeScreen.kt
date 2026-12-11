@@ -9,27 +9,30 @@ import androidx.compose.foundation.BorderStroke
 import com.yiqiu.shirohaquiz.ui.components.shirohaNoRippleClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Save
@@ -69,6 +72,10 @@ import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
+import com.yiqiu.shirohaquiz.ui.components.SegmentedSwitch
+import com.yiqiu.shirohaquiz.ui.components.SettingsGroup
+import com.yiqiu.shirohaquiz.ui.components.SettingsItem
+import com.yiqiu.shirohaquiz.ui.components.SettingsItemDivider
 import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
@@ -94,117 +101,113 @@ fun MeScreen(
     onOpenAbout: () -> Unit
 ) {
     val context = LocalContext.current
+    val darkEnabled = QuizRepository.darkThemeEnabled
+    val themeOptions = listOf("浅色", "深色")
 
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = ShirohaSpacing.Xl,
-                top = ShirohaSpacing.Sm,
-                end = ShirohaSpacing.Xl,
-                bottom = ShirohaSpacing.Xxl
-            ),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = ShirohaSpacing.Xl,
+            top = ShirohaSpacing.Sm,
+            end = ShirohaSpacing.Xl,
+            bottom = ShirohaSpacing.Xxl
+        ),
+        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Xl)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "Me",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(Modifier.height(ShirohaSpacing.Sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "设置与资料",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+        item {
+            ShirohaHeader(kicker = "Me", title = "设置与资料", subtitle = "")
+        }
+
+        item {
+            SettingsGroup(title = "备考") {
+                SettingsItem(
+                    icon = Icons.Rounded.Tune,
+                    title = "刷题偏好",
+                    subtitle = "答题方式、组题与切题设置",
+                    showChevron = true,
+                    onClick = onOpenPracticePreference
                 )
-                IconButton(
-                    onClick = { QuizRepository.setDarkThemeEnabled(context, !QuizRepository.darkThemeEnabled) }
-                ) {
-                    Icon(
-                        imageVector = if (QuizRepository.darkThemeEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = if (QuizRepository.darkThemeEnabled) "切换浅色模式" else "切换暗夜模式",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                SettingsItemDivider()
+                SettingsItem(
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
+                    title = "错题本",
+                    subtitle = "错题收录、掌握与智能复习",
+                    showChevron = true,
+                    onClick = onOpenWrongBookPreference
+                )
+                SettingsItemDivider()
+                SettingsItem(
+                    icon = Icons.Rounded.AutoStories,
+                    title = "学习记录",
+                    subtitle = "每次练习的成绩与用时",
+                    showChevron = true,
+                    onClick = onOpenRecords
+                )
             }
         }
-        IllustrationHeroCard(
-            title = "我是Shiroha",
-            subtitle = "欢迎关注，喜欢的话请给我⭐️⭐️",
-            imageRes = R.drawable.illus_me_settings,
-            modifier = Modifier.height(ShirohaDimens.HeroCardHeight),
-            imageSize = ShirohaDimens.HeroImageSize
-        )
 
-        GlassCard {
-            Text(
-                text = "功能与档案",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.DarkMode,
-                title = "外观偏好",
-                desc = "主题、动画、开屏图和图标。",
-                onClick = onOpenAppearancePreference
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Tune,
-                title = "刷题偏好",
-                desc = "答题方式、组题与切题设置。",
-                onClick = onOpenPracticePreference
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.FactCheck,
-                title = "错题本",
-                desc = "错题收录、掌握与智能复习。",
-                onClick = onOpenWrongBookPreference
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "AI 设置",
-                desc = "接口配置、导入辅助与题目分析。",
-                onClick = onOpenAiSettings
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Save,
-                title = "数据管理",
-                desc = "题库导入导出、备份与清理。",
-                onClick = onOpenDataManagement
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Article,
-                title = "标准导入格式",
-                desc = "查看题库、答案与解析格式。",
-                onClick = onOpenStandardFormat
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Description,
-                title = "关于 Shiroha Quiz",
-                desc = "版本、项目与开源信息。",
-                onClick = onOpenAbout
-            )
+        item {
+            SettingsGroup(title = "题库") {
+                SettingsItem(
+                    icon = Icons.Rounded.Save,
+                    title = "数据管理",
+                    subtitle = "题库导入导出、备份与清理",
+                    showChevron = true,
+                    onClick = onOpenDataManagement
+                )
+                SettingsItemDivider()
+                SettingsItem(
+                    icon = Icons.AutoMirrored.Rounded.Article,
+                    title = "标准导入格式",
+                    subtitle = "查看题库、答案与解析格式",
+                    showChevron = true,
+                    onClick = onOpenStandardFormat
+                )
+            }
+        }
+
+        item {
+            SettingsGroup(title = "应用") {
+                SettingsItem(
+                    icon = Icons.Rounded.DarkMode,
+                    title = "主题",
+                    subtitle = if (darkEnabled) "当前为深色模式" else "当前为浅色模式",
+                    trailing = {
+                        SegmentedSwitch(
+                            options = themeOptions,
+                            selectedIndex = if (darkEnabled) 1 else 0,
+                            onSelected = { index ->
+                                QuizRepository.setDarkThemeEnabled(context, index == 1)
+                            },
+                            modifier = Modifier.width(132.dp)
+                        )
+                    }
+                )
+                SettingsItemDivider()
+                SettingsItem(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "AI 设置",
+                    subtitle = "接口配置、导入辅助与题目分析",
+                    showChevron = true,
+                    onClick = onOpenAiSettings
+                )
+                SettingsItemDivider()
+                SettingsItem(
+                    icon = Icons.Rounded.Settings,
+                    title = "外观偏好",
+                    subtitle = "动画、开屏图与图标",
+                    showChevron = true,
+                    onClick = onOpenAppearancePreference
+                )
+                SettingsItemDivider()
+                SettingsItem(
+                    icon = Icons.Rounded.Description,
+                    title = "关于 Shiroha Quiz",
+                    subtitle = "版本、项目与开源信息",
+                    showChevron = true,
+                    onClick = onOpenAbout
+                )
+            }
         }
     }
 }
@@ -673,7 +676,7 @@ fun WrongBookPreferenceScreen(
         )
 
         WrongBookExplanationCard(
-            icon = Icons.Rounded.FactCheck,
+            icon = Icons.AutoMirrored.Rounded.FactCheck,
             title = "默认错题本逻辑",
             paragraphs = listOf(
                 "练习、考试和错题复习中答错的题会自动收录，并累计答错、答对次数。",

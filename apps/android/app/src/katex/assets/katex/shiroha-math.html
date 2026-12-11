@@ -33,12 +33,37 @@
     margin: 0.28em 0;
     white-space: normal;
   }
-  .math-block > .katex-display { margin: 0; width: max-content; min-width: 100%; }
-  /* 渲染失败时保留原始 LaTeX 文本，保证内容不丢失 */
+  .math-block > .katex-display { margin: 0; }
+
+  /* ---- KaTeX 移动端响应式护栏（参考 Obsidian 的长公式处理） ---- */
+  /* 行内公式不得撑出容器宽度 */
+  .katex { max-width: 100%; }
+  /* 块级公式过长时内部横向滚动，纵向裁掉多余部分并留出 4px 视觉余量 */
+  .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  /* 窄屏下略缩小公式字号，减少换行与溢出 */
+  @media (max-width: 600px) {
+    .katex-display { font-size: 0.9em; }
+  }
+
+  /* 当 JS 测出真实溢出宽度、改由 Compose 层横向滚动时：
+     解除内部裁剪，让整段公式按测量宽度展开，内容不会被吃掉。 */
+  body.expanded .katex-display {
+    overflow-x: visible;
+    overflow-y: visible;
+    width: max-content;
+  }
+
+  /* 渲染失败时以纯文本红色显示原始 LaTeX，保证内容不丢失 */
   .math-fallback {
     font-family: "Roboto Mono", "Droid Sans Mono", monospace;
     white-space: pre-wrap;
     overflow-wrap: break-word;
+    color: #D92D20 !important;
     opacity: 0.92;
   }
 </style>
@@ -155,6 +180,30 @@
       renderSegments(payload.segments || []);
 
       var clamped = style.maxLines > 0;
+
+      // 先按 Compose 给出的宽度排版；若块级公式仍溢出，则测出真实宽度后整页展开，
+      // 由 Compose 层接管横向滚动，避免 CSS 内部裁剪把公式吃掉。
+      if (!clamped) {
+        var widest = 0;
+        var blocks = root.querySelectorAll(".math-block");
+        for (var j = 0; j < blocks.length; j++) {
+          var blockWidth = Math.max(
+            blocks[j].scrollWidth,
+            Math.ceil(blocks[j].getBoundingClientRect().width)
+          );
+          if (blockWidth > widest) widest = blockWidth;
+        }
+        if (widest > widthDp + 1) {
+          document.body.classList.add("expanded");
+          root.style.width = widest + "px";
+        } else {
+          document.body.classList.remove("expanded");
+          root.style.width = widthDp + "px";
+        }
+      } else {
+        document.body.classList.remove("expanded");
+      }
+
       var measure = function () { report(gen, widthDp, clamped); };
       measure();
       window.setTimeout(measure, 32);

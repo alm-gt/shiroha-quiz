@@ -36,6 +36,10 @@ android {
             dimension = "variant"
             testInstrumentationRunner = "com.yiqiu.shirohaquiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.reqir.shirohaquiz"
+            // 交付包只保留 64 位 ARM 架构，放在 flavor 层可同时约束 debug/release。
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             versionCode = if (latexComparison != null) 222 else 221
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
@@ -170,6 +174,9 @@ dependencies {
     implementation("com.google.android.material:material:1.12.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     add("nativeImplementation", "androidx.work:work-runtime-ktx:2.9.1")
+    // FSRS 记忆算法：io.github.open-spaced-repetition:fsrs-kotlin 无凭据发布，
+    // 改用同组织下的 java-fsrs（纯 Java、无 kotlin-stdlib 依赖，兼容 Kotlin 1.9.24）。
+    add("nativeImplementation", "io.github.open-spaced-repetition:fsrs:1.0.0")
     if (latexSource == "ratex") {
         add("nativeImplementation", "io.github.erweixin:ratex-android:0.1.15")
     }

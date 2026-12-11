@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import com.yiqiu.shirohaquiz.core.scheduler.FsrsAdapter
+import com.yiqiu.shirohaquiz.core.scheduler.FsrsCardState
 import com.yiqiu.shirohaquiz.importer.model.ClozeItem
 import com.yiqiu.shirohaquiz.importer.model.ClozeSupport
 import com.yiqiu.shirohaquiz.importer.model.InkStroke
@@ -185,6 +187,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_SCOPE_TYPE = "practice_scope_type"
     private const val KEY_PRACTICE_SCOPE_VALUE = "practice_scope_value"
     private const val KEY_WRONG_BOOK = "wrong_book"
+    private const val KEY_FSRS_STATES = "fsrs_states"
     private const val KEY_SLASHED_QUESTIONS = "slashed_questions"
     private const val KEY_FAVORITE_QUESTIONS = "favorite_questions"
     private const val KEY_STUDY_RECORDS = "study_records"
@@ -257,6 +260,9 @@ object QuizRepository {
 
     val banks = mutableStateListOf<QuizBank>()
     val wrongBook = mutableStateListOf<WrongQuestionEntry>()
+
+    /** FSRS 每道题的记忆参数，按 "bankId::questionId" 索引，随错题本一起持久化。 */
+    private val fsrsStates = mutableMapOf<String, FsrsCardState>()
     val slashedQuestions = mutableStateListOf<SlashedQuestionEntry>()
     val favoriteQuestions = mutableStateListOf<FavoriteQuestionEntry>()
     val studyRecords = mutableStateListOf<StudyRecord>()
@@ -462,6 +468,7 @@ object QuizRepository {
         val restoredWrongBook = runCatching {
             parseWrongBookJson(prefs.getString(KEY_WRONG_BOOK, null))
         }.getOrDefault(emptyList())
+        runCatching { parseFsrsStatesJson(prefs.getString(KEY_FSRS_STATES, null)) }
         val restoredSlashedQuestions = runCatching {
             parseSlashedQuestionsJson(prefs.getString(KEY_SLASHED_QUESTIONS, null))
         }.getOrDefault(emptyList())
@@ -5442,7 +5449,7 @@ object QuizRepository {
                 lastWrongAt = now,
                 status = WrongStatus.NOT_MASTERED.label,
                 lastReviewedAt = now,
-                nextReviewAt = nextDayStart(now),
+                nextReviewAt = scheduleWithFsrs(bankId, question.id, FsrsAdapter.AGAIN, now),
                 reviewLevel = 0
             )
         } else {
@@ -5463,9 +5470,64 @@ object QuizRepository {
                     lastCorrectAt = null,
                     status = WrongStatus.NOT_MASTERED.label,
                     lastReviewedAt = now,
-                    nextReviewAt = nextDayStart(now),
+                    nextReviewAt = scheduleWithFsrs(bankId, question.id, FsrsAdapter.AGAIN, now),
                     reviewLevel = 0
                 )
+            )
+        }
+    }
+
+    /** FSRS 状态键：同一个题目在不同题库里独立记忆。 */
+    private fun fsrsKey(bankId: String, questionId: String): String = "$bankId::$questionId"
+
+    private fun fsrsStateOf(bankId: String, questionId: String): FsrsCardState =
+        fsrsStates[fsrsKey(bankId, questionId)] ?: FsrsAdapter.initialState()
+
+    /**
+     * 用 FSRS 计算下一次复习时间，并把最新记忆参数写回状态表。
+     * 评分映射：答错＝Again，答对首次＝Good，连续答对两次以上＝Easy。
+     */
+    private fun scheduleWithFsrs(bankId: String, questionId: String, quality: Int, now: Long): Long {
+        val key = fsrsKey(bankId, questionId)
+        val result = runCatching {
+            FsrsAdapter.calculateNextReview(questionId, quality, fsrsStates[key] ?: FsrsAdapter.initialState(), now)
+        }.getOrNull() ?: return nextDayStart(now)
+        fsrsStates[key] = result.state
+        persistFsrsStates()
+        return result.dueAt
+    }
+
+    private fun persistFsrsStates() {
+        val context = appContext ?: return
+        val json = JSONObject()
+        fsrsStates.forEach { (key, state) ->
+            json.put(key, JSONObject().apply {
+                put("stability", state.stability ?: JSONObject.NULL)
+                put("difficulty", state.difficulty ?: JSONObject.NULL)
+                put("dueAt", state.dueAt)
+                put("lastReviewAt", state.lastReviewAt ?: JSONObject.NULL)
+                put("reps", state.reps)
+                put("lapses", state.lapses)
+            })
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_FSRS_STATES, json.toString())
+            .apply()
+    }
+
+    private fun parseFsrsStatesJson(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        json.keys().forEach { key ->
+            val item = json.optJSONObject(key) ?: return@forEach
+            fsrsStates[key] = FsrsCardState(
+                stability = if (item.isNull("stability")) null else item.optDouble("stability"),
+                difficulty = if (item.isNull("difficulty")) null else item.optDouble("difficulty"),
+                dueAt = item.optLong("dueAt", 0L),
+                lastReviewAt = if (item.isNull("lastReviewAt")) null else item.optLong("lastReviewAt"),
+                reps = item.optInt("reps", 0),
+                lapses = item.optInt("lapses", 0)
             )
         }
     }
@@ -5492,7 +5554,12 @@ object QuizRepository {
             status = nextStatus,
             lastReviewedAt = now,
             reviewLevel = nextReviewLevel,
-            nextReviewAt = nextReviewTimeForLevel(now, nextReviewLevel)
+            nextReviewAt = scheduleWithFsrs(
+                bankId = bankId,
+                questionId = question.id,
+                quality = FsrsAdapter.qualityFor(correct = true, streakCorrectCount = nextStreakCorrectCount),
+                now = now
+            )
         )
     }
 

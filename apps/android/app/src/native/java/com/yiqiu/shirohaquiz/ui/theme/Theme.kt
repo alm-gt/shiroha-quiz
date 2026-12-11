@@ -14,6 +14,7 @@ private val LightColors = lightColorScheme(
     onBackground = ShirohaColors.TextPrimary,
     surface = ShirohaColors.BgElevated,
     onSurface = ShirohaColors.TextPrimary,
+    surfaceVariant = ShirohaColors.CardMuted,
     onSurfaceVariant = ShirohaColors.TextSecondary,
     outline = ShirohaColors.LineSoft
 )
@@ -26,6 +27,7 @@ private val DarkColors = darkColorScheme(
     onBackground = Color(0xFFF8FAFC),
     surface = Color(0xFF13203A),
     onSurface = Color(0xFFF8FAFC),
+    surfaceVariant = Color(0xFF1B2844),
     onSurfaceVariant = Color(0xFFB8C2D6),
     outline = Color(0x33D7DEEA)
 )

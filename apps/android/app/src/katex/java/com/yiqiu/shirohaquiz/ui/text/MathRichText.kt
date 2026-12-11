@@ -117,6 +117,8 @@ private fun MathWebText(
     var inViewport by remember { mutableStateOf(false) }
     val resolvedColor = if (color != Color.Unspecified) color
         else if (style.color != Color.Unspecified) style.color else LocalContentColor.current
+    // 渲染引擎异常时的兜底色：把原始 LaTeX 以红色纯文本显示，用户能看出是回退而非排版结果
+    val renderErrorColor = Color(0xFFD92D20)
     val fallback: @Composable () -> Unit = {
         Text(
             text = rawText,
@@ -162,10 +164,26 @@ private fun MathWebText(
             return@BoxWithConstraints
         }
         var engineFailed by remember(context, rawText) { mutableStateOf(false) }
-        if (!MathRenderSettings.webViewEngineEnabled || engineFailed ||
+        if (!MathRenderSettings.webViewEngineEnabled ||
             !constraints.hasBoundedWidth || maxWidth < 8.dp
         ) {
             fallback()
+            return@BoxWithConstraints
+        }
+        if (engineFailed) {
+            // KaTeX / WebView 异常：红色纯文本显示原始 LaTeX，App 不崩溃
+            Text(
+                text = rawText,
+                modifier = Modifier.clearAndSetSemantics {},
+                color = renderErrorColor,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                fontWeight = fontWeight,
+                textAlign = textAlign,
+                maxLines = maxLines,
+                overflow = overflow,
+                style = style
+            )
             return@BoxWithConstraints
         }
 

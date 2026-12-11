@@ -66,6 +66,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -189,6 +191,7 @@ internal fun ImportScreen(
     var useDualImport by sourceDraft.useDualImport
     var isImportBusy by rememberSaveable { mutableStateOf(false) }
     var busyText by rememberSaveable { mutableStateOf("") }
+    var importTab by rememberSaveable { mutableIntStateOf(0) }
     var rawTextEditorExpanded by rememberSaveable { mutableStateOf(true) }
     var answerTextEditorExpanded by rememberSaveable { mutableStateOf(true) }
     var previewOnlyAnomaly by rememberSaveable { mutableStateOf(false) }
@@ -993,11 +996,24 @@ internal fun ImportScreen(
             ImportStepHeroCard()
 
             GlassCard {
-            Text(
-                text = "导入方式",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
+            TabRow(
+                selectedTabIndex = importTab,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.primary,
+                divider = {}
+            ) {
+                Tab(
+                    selected = importTab == 0,
+                    onClick = { if (!isImportBusy) importTab = 0 },
+                    text = { Text("文件导入") }
+                )
+                Tab(
+                    selected = importTab == 1,
+                    onClick = { if (!isImportBusy) importTab = 1 },
+                    text = { Text("粘贴导入") }
+                )
+            }
+            if (importTab == 0) {
             Spacer(Modifier.height(14.dp))
             Surface(
                 shape = RoundedCornerShape(22.dp),
@@ -1112,6 +1128,24 @@ internal fun ImportScreen(
                             isStatusWarn = false
                         }
                     }
+                )
+            }
+            } else {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = if (useDualImport) {
+                        "在下方“题目文本”中粘贴题库内容，答案文本可单独粘贴。"
+                    } else {
+                        "在下方文本框粘贴题库文本，支持标准题库格式。"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "粘贴后点击“开始解析”即可导入。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

@@ -4,6 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import com.yiqiu.shirohaquiz.ui.components.shirohaNoRippleClickable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -110,16 +117,6 @@ fun HomeScreen(
                 Spacer(Modifier.height(homeSectionGap))
             }
 
-            IllustrationHeroCard(
-                title = "欢迎回来",
-                subtitle = "继续练习、考试或查看学习记录。",
-                imageRes = R.drawable.illus_home_welcome,
-                modifier = Modifier.height(ShirohaDimens.HeroCardHeight),
-                imageSize = ShirohaDimens.HeroImageSize
-            )
-
-            Spacer(Modifier.height(homeSectionGap))
-
             TodayStatusCard(
                 scopeTitle = practiceScopeTitle,
                 scopeName = practiceScopeName,
@@ -219,59 +216,49 @@ private fun TodayStatusCard(
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompactHomeActionButton(
-                icon = Icons.Rounded.PlayArrow,
-                text = "继续练习",
+            Button(
+                onClick = onGoPractice,
                 modifier = Modifier
                     .weight(1f)
                     .height(actionButtonHeight),
-                onClick = onGoPractice
-            )
-            CompactHomeActionButton(
-                icon = Icons.Rounded.Timer,
-                text = examButtonText,
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "继续练习",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            FilledTonalButton(
+                onClick = onGoExam,
                 modifier = Modifier
                     .weight(1f)
                     .height(actionButtonHeight),
-                onClick = onGoExam
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactHomeActionButton(
-    icon: ImageVector,
-    text: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.shirohaNoRippleClickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        color = ShirohaColors.CardWhite86,
-        border = BorderStroke(ShirohaDimens.Hairline, ShirohaColors.LineStrong)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 0.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = text,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp)
-            )
+                shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Timer,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = examButtonText,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -323,66 +310,44 @@ private fun HomeShortcutGrid(
     onOpenRecords: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    val shortcuts = listOf(
+        HomeShortcut(Icons.Rounded.Warning, "错题本", wrongCount.toString(), "复习错题", onOpenWrongBook),
+        HomeShortcut(Icons.Rounded.Star, "收藏夹", favoriteCount.toString(), "查看收藏", onOpenFavorites),
+        HomeShortcut(Icons.Rounded.AutoStories, "题库管理", bankCount.toString(), "管理题库", onOpenBankList),
+        HomeShortcut(Icons.Rounded.Timer, "学习记录", recordCount.toString(), "查看记录", onOpenRecords)
+    )
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(0.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        userScrollEnabled = false
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        items(shortcuts) { shortcut ->
             HomeShortcutCard(
-                icon = Icons.Rounded.Warning,
-                label = "错题本",
-                value = wrongCount.toString(),
-                desc = "复习错题",
+                icon = shortcut.icon,
+                label = shortcut.label,
+                value = shortcut.value,
+                desc = shortcut.desc,
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                onClick = onOpenWrongBook
-            )
-            HomeShortcutCard(
-                icon = Icons.Rounded.Star,
-                label = "收藏夹",
-                value = favoriteCount.toString(),
-                desc = "查看收藏",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                onClick = onOpenFavorites
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            HomeShortcutCard(
-                icon = Icons.Rounded.AutoStories,
-                label = "题库管理",
-                value = bankCount.toString(),
-                desc = "管理题库",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                onClick = onOpenBankList
-            )
-            HomeShortcutCard(
-                icon = Icons.Rounded.Timer,
-                label = "学习记录",
-                value = recordCount.toString(),
-                desc = "查看记录",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                onClick = onOpenRecords
+                    .fillMaxWidth()
+                    .height(HomeShortcutCardMinHeight),
+                onClick = shortcut.onClick
             )
         }
     }
 }
+
+private data class HomeShortcut(
+    val icon: ImageVector,
+    val label: String,
+    val value: String,
+    val desc: String,
+    val onClick: () -> Unit
+)
+
+private val HomeShortcutCardMinHeight = 92.dp
 
 @Composable
 private fun HomeShortcutCard(
