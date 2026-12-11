@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +40,7 @@ fun SettingsItem(
     subtitle: String? = null,
     enabled: Boolean = true,
     showChevron: Boolean = false,
+    ripple: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
@@ -47,10 +49,13 @@ fun SettingsItem(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (onClick != null) {
-                    Modifier.shirohaNoRippleClickable(enabled = enabled, onClick = onClick)
-                } else {
+                if (onClick == null) {
                     Modifier
+                } else if (ripple) {
+                    // 默认给行加原生 Ripple 反馈（跟随 Surface 圆角裁剪）。
+                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                } else {
+                    Modifier.shirohaNoRippleClickable(enabled = enabled, onClick = onClick)
                 }
             )
             .heightIn(min = 56.dp)

@@ -58,6 +58,12 @@ import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -993,9 +999,15 @@ internal fun ImportScreen(
                 subtitle = ""
             )
 
-            ImportStepHeroCard()
+            Text(
+                text = "1 导入文件　·　2 核对结果　·　3 创建题库",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            GlassCard {
+            Column(modifier = Modifier.fillMaxWidth()) {
             TabRow(
                 selectedTabIndex = importTab,
                 containerColor = Color.Transparent,
@@ -1013,123 +1025,114 @@ internal fun ImportScreen(
                     text = { Text("粘贴导入") }
                 )
             }
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            )
             if (importTab == 0) {
-            Spacer(Modifier.height(14.dp))
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = ShirohaColors.CardWhite62,
-                border = BorderStroke(ShirohaDimens.Hairline, ShirohaColors.LineSoft)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FileOpen,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(
+                        onClick = {
+                            if (!isImportBusy) {
+                                if (shouldPickAnswerFile) {
+                                    answerFilePicker.launch(arrayOf("*/*"))
+                                } else {
+                                    filePicker.launch(arrayOf("*/*"))
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        enabled = !isImportBusy
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "选择题库文件",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = if (shouldPickAnswerFile) "选择答案文件" else "选择题库文件",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Text(
-                            text = "支持 docx / txt / json / xlsx / csv",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Text(
+                        text = "支持 docx / txt / json / xlsx / csv",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (useDualImport) {
+                            "当前题库文件：$selectedFileName\n当前答案文件：$selectedAnswerFileName"
+                        } else {
+                            "当前文件：$selectedFileName"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = false,
+                            enabled = !isImportBusy,
+                            onClick = onOpenDocumentRecognition,
+                            label = { Text("在线解析 PDF") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.DocumentScanner,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                        FilterChip(
+                            selected = !useDualImport,
+                            enabled = !isImportBusy,
+                            onClick = {
+                                useDualImport = false
+                                clearParsedResult()
+                                statusText = "已切换到标准导入。"
+                                isStatusWarn = false
+                            },
+                            label = { Text("标准导入") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Description,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
+                        FilterChip(
+                            selected = useDualImport,
+                            enabled = !isImportBusy,
+                            onClick = {
+                                useDualImport = true
+                                clearParsedResult()
+                                statusText = "已切换到双文件导入。先选择题库文件，再选择答案文件。"
+                                isStatusWarn = false
+                            },
+                            label = { Text("双文件导入") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         )
                     }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = if (useDualImport) {
-                    "当前题库文件：$selectedFileName\n当前答案文件：$selectedAnswerFileName"
-                } else {
-                    "当前文件：$selectedFileName"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.FileOpen,
-                    text = if (shouldPickAnswerFile) "选择答案文件" else "选择题库文件",
-                    primary = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    onClick = {
-                        if (!isImportBusy) {
-                            if (shouldPickAnswerFile) {
-                                answerFilePicker.launch(arrayOf("*/*"))
-                            } else {
-                                filePicker.launch(arrayOf("*/*"))
-                            }
-                        }
-                    }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.DocumentScanner,
-                    text = "在线解析 PDF",
-                    primary = false,
-                    enabled = !isImportBusy,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    fillWidthContent = true,
-                    onClick = onOpenDocumentRecognition
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ImportModeChip(
-                    icon = Icons.Rounded.Description,
-                    text = "标准导入",
-                    selected = !useDualImport,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    onClick = {
-                        if (!isImportBusy) {
-                            useDualImport = false
-                            clearParsedResult()
-                            statusText = "已切换到标准导入。"
-                            isStatusWarn = false
-                        }
-                    }
-                )
-                ImportModeChip(
-                    icon = Icons.Rounded.AutoAwesome,
-                    text = "双文件导入",
-                    selected = useDualImport,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                    onClick = {
-                        if (!isImportBusy) {
-                            useDualImport = true
-                            clearParsedResult()
-                            statusText = "已切换到双文件导入。先选择题库文件，再选择答案文件。"
-                            isStatusWarn = false
-                        }
-                    }
-                )
-            }
             } else {
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -1139,12 +1142,6 @@ internal fun ImportScreen(
                         "在下方文本框粘贴题库文本，支持标准题库格式。"
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "粘贴后点击“开始解析”即可导入。",
-                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1177,13 +1174,13 @@ internal fun ImportScreen(
                 )
             }
         } else {
-            GlassCard {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 val hasRawText = rawText.isNotBlank()
                 val hasSelectedFile = selectedFileName != "未选择文件"
                 val rawTextTitle = when {
                     useDualImport -> "题目文本"
                     hasRawText || hasSelectedFile -> "原始文本"
-                    else -> "粘贴导入"
+                    else -> "题库文本"
                 }
                 val rawTextHint = when {
                     useDualImport -> "题库文件内容，可在解析前核对调整。"
@@ -1236,7 +1233,7 @@ internal fun ImportScreen(
                         onEditFullText = { rawFullEditorMode = true }
                     )
                 } else {
-                    OutlinedTextField(
+                    TextField(
                         value = rawText,
                         onValueChange = {
                             rawText = it
@@ -1260,7 +1257,9 @@ internal fun ImportScreen(
                             hasRawText || hasSelectedFile -> 9
                             else -> 4
                         },
+                        shape = RoundedCornerShape(16.dp),
                         textStyle = MaterialTheme.typography.bodyMedium,
+                        colors = flatEditorColors(),
                         placeholder = { Text("把标准题库文本粘贴到这里，或通过上方选择文件导入。") }
                     )
                 }
@@ -1298,7 +1297,7 @@ internal fun ImportScreen(
                             onEditFullText = { answerFullEditorMode = true }
                         )
                     } else {
-                        OutlinedTextField(
+                        TextField(
                             value = answerText,
                             onValueChange = {
                                 answerText = it
@@ -1312,6 +1311,8 @@ internal fun ImportScreen(
                                 .height(160.dp),
                             enabled = true,
                             minLines = 7,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = flatEditorColors(),
                             textStyle = MaterialTheme.typography.bodyMedium,
                             placeholder = { Text("粘贴答案文本，或通过上方按钮选择答案文件。") }
                         )
@@ -3009,6 +3010,17 @@ private fun EditorSaveButton(onClick: () -> Unit) {
         }
     }
 }
+
+/** 无边框输入框配色：透明指示线 + 轻底色，避免与页面背景形成"框套框"。 */
+@Composable
+private fun flatEditorColors() = TextFieldDefaults.colors(
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+)
 
 @Composable
 private fun ImportModeChip(
@@ -4997,71 +5009,6 @@ private fun sampleAnswerText(): String = """
 3. 对
 """.trimIndent()
 
-@Composable
-private fun ImportStepHeroCard() {
-    val density = LocalDensity.current
-    val floatDistancePx = with(density) { ShirohaMotion.HeroFloatDistance.toPx() }
-    val heroFloat = rememberInfiniteTransition(label = "import_illustration_float")
-    val imageOffsetY by heroFloat.animateFloat(
-        initialValue = -floatDistancePx,
-        targetValue = floatDistancePx,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = ShirohaMotion.HeroFloatMillis),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "import_illustration_float_y"
-    )
-
-    val heroModifier = Modifier
-        .height(ShirohaDimens.HeroCardHeight)
-        .then(
-            if (QuizRepository.screenReaderAssistEnabled) {
-                Modifier.clearAndSetSemantics {
-                    contentDescription = "导入流程：第一步导入文件，第二步核对结果，第三步创建题库。当前步骤：导入文件。"
-                }
-            } else {
-                Modifier
-            }
-        )
-
-    GlassCard(
-        modifier = heroModifier,
-        contentPadding = ShirohaSpacing.Xl
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ImportStepPill(index = "1", text = "导入文件", selected = true)
-                ImportStepPill(index = "2", text = "核对结果", selected = false)
-                ImportStepPill(index = "3", text = "创建题库", selected = false)
-            }
-            if (QuizRepository.shirohaModeEnabled) {
-                Box(
-                    modifier = Modifier.size(ShirohaDimens.HeroImageFrameSize),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.illus_import_hint_webp),
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(ShirohaDimens.HeroImageFrameSize)
-                            .graphicsLayer { translationY = imageOffsetY }
-                            .alpha(ShirohaDimens.HeroImageAlpha),
-                        contentScale = ContentScale.Fit
-                    )
-                }
-            }
-        }
-    }
-}
-
 private enum class ImportSaveMode {
     NEW_BANK,
     APPEND_TO_BANK
@@ -5076,35 +5023,3 @@ private fun defaultImportBankName(fileName: String): String {
         ?: "导入题库"
 }
 
-@Composable
-private fun ImportStepPill(
-    index: String,
-    text: String,
-    selected: Boolean
-) {
-    Surface(
-        shape = RoundedCornerShape(ShirohaRadius.Pill),
-        color = if (selected) ShirohaColors.BrandPrimarySoft else ShirohaColors.CardMuted,
-        border = BorderStroke(ShirohaDimens.Hairline, if (selected) ShirohaColors.LineSelected else ShirohaColors.LineSoft),
-        modifier = Modifier
-            .width(ShirohaDimens.StepPillWidth)
-            .defaultMinSize(minHeight = ShirohaDimens.StepPillMinHeight)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = ShirohaDimens.StepPillHorizontalPadding, vertical = ShirohaDimens.StepPillVerticalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = "$index  $text",
-                color = if (selected) MaterialTheme.colorScheme.primary else ShirohaColors.TextSecondary,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
