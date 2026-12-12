@@ -23,7 +23,9 @@ import java.io.IOException
 internal data class MathRenderResult(
     val heightPx: Int,
     val overflow: Boolean,
-    val scrollWidthPx: Int
+    val scrollWidthPx: Int,
+    /** 首次渲染时回传的 `#root.innerHTML`（用于 DOM 缓存）；命中缓存或未请求时为 null。 */
+    val html: String? = null
 )
 
 /**
@@ -48,6 +50,8 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
     private var scriptSucceeded = false
     private var measurement: MathRenderResult? = null
     private var publishedMeasurement: MathRenderResult? = null
+    /** JS 回传的 DOM 快照，等测量结果一起交出去。 */
+    private var pendingHtml: String? = null
     private val renderTimeout = Runnable { fail("math page or render timed out") }
 
     var isDisposed = false
@@ -84,7 +88,9 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
             loadWithOverviewMode = false
             useWideViewPort = false
             mediaPlaybackRequiresUserGesture = true
-            cacheMode = WebSettings.LOAD_NO_CACHE
+            // 用 LOAD_DEFAULT 而不是 LOAD_NO_CACHE：配合下面给 KaTeX 静态资源返回的强缓存头，
+            // Chromium 才能把 JS 的 V8 编译缓存（code cache）与解析结果复用到下一次冷启动。
+            cacheMode = WebSettings.LOAD_DEFAULT
             javaScriptCanOpenWindowsAutomatically = false
             setGeolocationEnabled(false)
         }
@@ -158,7 +164,14 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         return try {
             val stream = context.assets.open(path)
             val mime = mimeTypeOf(path)
-            WebResourceResponse(mime, if (isTextMime(mime)) "utf-8" else null, stream)
+            WebResourceResponse(
+                mime,
+                if (isTextMime(mime)) "utf-8" else null,
+                200,
+                "OK",
+                mapOf("Cache-Control" to IMMUTABLE_CACHE_CONTROL),
+                stream
+            )
         } catch (e: IOException) {
             Log.w(TAG, "asset missing: $path", e)
             null
@@ -298,8 +311,10 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         val result = measurement ?: return
         if (!scriptSucceeded || result == publishedMeasurement) return
         publishedMeasurement = result
+        val html = pendingHtml
+        pendingHtml = null
         mainHandler.removeCallbacks(renderTimeout)
-        pendingCallback?.invoke(result)
+        pendingCallback?.invoke(result.copy(html = html))
     }
 
     private fun fail(message: String, cause: Throwable? = null) {
@@ -312,6 +327,7 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
 
     private fun resetRender() {
         mainHandler.removeCallbacks(renderTimeout)
+        pendingHtml = null
         pendingScript = null
         pendingCallback = null
         pendingGeneration = 0
@@ -342,6 +358,16 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
     }
 
     private inner class Bridge {
+        /** JS 侧在测量前先回传 DOM（仅首渲染请求），拿到就暂存，随测量结果一起交给调用方。 */
+        @JavascriptInterface
+        fun onRenderedHtml(generation: Int, html: String) {
+            mainHandler.post {
+                if (generation == pendingGeneration && !isDisposed) {
+                    pendingHtml = html.takeIf { it.isNotBlank() }
+                }
+            }
+        }
+
         @JavascriptInterface
         fun onRenderFinished(
             generation: Int,
@@ -369,6 +395,8 @@ internal class MathWebView private constructor(context: Context) : WebView(conte
         private const val ASSET_HOST = "shiroha.math"
         private const val ASSET_PREFIX = "katex/"
         private const val PAGE_PATH = "katex/shiroha-math.html"
+        /** KaTeX 的 JS/CSS/字体在 APK 内永不变更，允许 Chromium 长期复用（含 V8 code cache）。 */
+        private const val IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
         private val PAGE_URL = "https://$ASSET_HOST/$PAGE_PATH"
 
         fun create(context: Context): MathWebView? {

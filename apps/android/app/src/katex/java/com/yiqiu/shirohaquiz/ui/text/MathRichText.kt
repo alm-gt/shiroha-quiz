@@ -301,7 +301,14 @@ private fun MathWebText(
             MathRenderLayout(segments, renderStyle, maxWidth.value)
         }
         val generation = remember(layout) { MathRenderSequence.next() }
-        val script = remember(generation) { MathRenderPayload.buildBoundedScript(layout, generation) }
+        // DOM 缓存命中则跳过 KaTeX：直接写回上次排版好的 innerHTML，只做一次测量。
+        val cachedHtml = remember(rawText, layout) {
+            com.yiqiu.shirohaquiz.core.text.MathDomCache.get(rawText)
+        }
+        val script = remember(generation, cachedHtml) {
+            cachedHtml?.let { MathRenderPayload.buildCachedScript(layout, generation, it) }
+                ?: MathRenderPayload.buildBoundedScript(layout, generation, collectHtml = true)
+        }
         if (script == null) {
             fallback()
             return@BoxWithConstraints
@@ -356,6 +363,11 @@ private fun MathWebText(
                                 } else {
                                     measurement = measured
                                     MathHeightCache.put(layout, measured.heightPx)
+                                    // 首渲染时 JS 已把 DOM 一起带回来，直接落缓存，下次同文本跳过 KaTeX。
+                                    measured.html?.let { html ->
+                                        com.yiqiu.shirohaquiz.core.text.MathDomCache
+                                            .put(context, rawText, html)
+                                    }
                                 }
                             }
                         }

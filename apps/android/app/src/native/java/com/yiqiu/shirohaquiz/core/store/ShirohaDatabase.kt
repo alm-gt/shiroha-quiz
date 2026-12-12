@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * 结构化存储。
@@ -17,9 +19,10 @@ import androidx.room.RoomDatabase
         FolderEntity::class,
         QuestionEntity::class,
         FsrsStateEntity::class,
-        ReviewLogEntity::class
+        ReviewLogEntity::class,
+        RenderedHtmlEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class ShirohaDatabase : RoomDatabase() {
@@ -34,8 +37,30 @@ abstract class ShirohaDatabase : RoomDatabase() {
 
     abstract fun reviewLogDao(): ReviewLogDao
 
+    abstract fun renderedHtmlDao(): RenderedHtmlDao
+
     companion object {
         const val NAME = "shiroha-quiz.db"
+
+        /**
+         * v1 → v2：新增 DOM 渲染缓存表。
+         *
+         * 只加表、不改老表，因此任何已有数据都原样保留；老版本客户端看到未知表也无副作用。
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `rendered_html` (
+                        `textHash` TEXT NOT NULL,
+                        `html` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`textHash`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
 
         fun build(context: Context, inMemory: Boolean = false): ShirohaDatabase {
             val builder = if (inMemory) {
@@ -46,7 +71,8 @@ abstract class ShirohaDatabase : RoomDatabase() {
             // 内存库只在单测里用，允许测试线程直查；正式库永远禁止主线程访问
             if (inMemory) builder.allowMainThreadQueries()
             return builder
-                // 只读镜像 / 日志表，遇到结构变化时重建即可，真正的用户数据仍在备份 JSON 里
+                .addMigrations(MIGRATION_1_2)
+                // 兜底：将来若有未写迁移的版本跳变，镜像表可重建（用户数据仍在备份 JSON 里）
                 .fallbackToDestructiveMigration()
                 .build()
         }

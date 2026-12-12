@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 /** 一次预取任务：目标布局键 + 已构建好的注入脚本。 */
 internal data class MathPrefetchTarget(
     val key: MathRenderLayout,
-    val script: String
+    val script: String,
+    /** 原始文本：渲染成功后据此把 DOM 结果写进 MathDomCache（带默认值，单测构造时无需关心）。 */
+    val text: String = ""
 )
 
 /**
@@ -136,7 +138,13 @@ internal class MathWebPrefetcher(private val context: Context) {
             try {
                 host.addView(webView, params)
                 webView.render(target.script, MathRenderSequence.next()) { result ->
-                    result?.let { MathHeightCache.put(target.key, it.heightPx) }
+                    if (result != null) {
+                        MathHeightCache.put(target.key, result.heightPx)
+                        // JS 已把 DOM 随测量一起带回：预渲染同时完成「预热高度 + 补齐 DOM 缓存」
+                        result.html?.let { html ->
+                            com.yiqiu.shirohaquiz.core.text.MathDomCache.put(context, target.text, html)
+                        }
+                    }
                     finish()
                 }
             } catch (error: Throwable) {
@@ -214,8 +222,13 @@ internal fun MathPrefetchEffect(
                     widthDp = widthDp
                 ) ?: return@forEach
                 // 预取代次固定为 1：预取 WebView 不复用给展示位，回调也不会与展示代次混淆。
-                val script = MathRenderPayload.buildBoundedScript(key, PREFETCH_GENERATION) ?: return@forEach
-                prefetcher.controller.request(MathPrefetchTarget(key, script))
+                val script = MathRenderPayload.buildBoundedScript(
+                    key,
+                    PREFETCH_GENERATION,
+                    // 预渲染本来就是「无命中」的那一次，顺手把 DOM 带回来自动补齐缓存
+                    collectHtml = !com.yiqiu.shirohaquiz.core.text.MathDomCache.isCached(text)
+                ) ?: return@forEach
+                prefetcher.controller.request(MathPrefetchTarget(key, script, text))
             }
         }
         DisposableEffect(prefetcher) {

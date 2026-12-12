@@ -29,10 +29,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,7 +45,11 @@ import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.EmptyStateIllustration
 import com.yiqiu.shirohaquiz.ui.components.MathText
-import com.yiqiu.shirohaquiz.ui.components.SegmentedSwitch
+import com.yiqiu.shirohaquiz.state.BankFilterPreferences
+import com.yiqiu.shirohaquiz.state.BankFiltering
+import com.yiqiu.shirohaquiz.ui.components.BankFilterBar
+import com.yiqiu.shirohaquiz.ui.components.BankFilterOption
+import com.yiqiu.shirohaquiz.ui.components.BankFilterSheet
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import java.text.SimpleDateFormat
@@ -59,15 +65,49 @@ fun FavoriteScreen(
     onBack: () -> Unit,
     onGoPractice: () -> Unit
 ) {
+    val context = LocalContext.current
     val favorites = QuizRepository.favoriteQuestions.toList()
-    val activeBank = QuizRepository.activeBank()
-    var onlyActiveBank by rememberSaveable { mutableStateOf(false) }
+    // 题库筛选偏好：null = 全部题库；持久化在独立的 SharedPreferences 里，下次进入保持。
+    var selectedBankIdForFilter by rememberSaveable {
+        mutableStateOf(
+            BankFiltering.sanitize(
+                BankFilterPreferences.favoriteBankId(context),
+                QuizRepository.banks.map { it.id }
+            )
+        )
+    }
+    var showBankFilterSheet by rememberSaveable { mutableStateOf(false) }
 
-    val scopeOptions = listOf("全部", "当前题库")
-    val visibleFavorites = if (onlyActiveBank && activeBank != null) {
-        favorites.filter { it.bankId == activeBank.id }
-    } else {
-        favorites
+    val selectedFilterBank = selectedBankIdForFilter?.let { id -> QuizRepository.banks.firstOrNull { it.id == id } }
+    val visibleFavorites = BankFiltering.byBank(favorites, selectedFilterBank?.id) { it.bankId }
+    // 抽屉里的每行题数：该题库在当前收藏夹口径下的条数
+    val favoriteCountByBank = remember(favorites) {
+        BankFiltering.countsByBank(favorites) { it.bankId }
+    }
+    val bankFilterOptions = remember(favorites) {
+        QuizRepository.banks.map { bank ->
+            BankFilterOption(
+                bankId = bank.id,
+                name = bank.name,
+                count = favoriteCountByBank[bank.id] ?: 0,
+                groupName = bank.groupName
+            )
+        }
+    }
+
+    if (showBankFilterSheet) {
+        BankFilterSheet(
+            title = "按题库筛选收藏",
+            options = bankFilterOptions,
+            totalCount = favorites.size,
+            selectedBankId = selectedFilterBank?.id,
+            onSelect = { bankId ->
+                selectedBankIdForFilter = bankId
+                BankFilterPreferences.setFavoriteBankId(context, bankId)
+                showBankFilterSheet = false
+            },
+            onDismiss = { showBankFilterSheet = false }
+        )
     }
 
     Scaffold(
@@ -149,32 +189,21 @@ fun FavoriteScreen(
                 }
             } else {
                 item {
-                    SegmentedSwitch(
-                        options = scopeOptions,
-                        selectedIndex = if (onlyActiveBank) 1 else 0,
-                        onSelected = { index -> onlyActiveBank = index == 1 },
-                        enabled = activeBank != null,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
-                    Text(
-                        text = buildString {
-                            append("共 ${visibleFavorites.size} 题")
-                            if (onlyActiveBank && activeBank != null) {
-                                append(" · ${activeBank.name}")
-                            }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    // 筛选栏即统计行：点一下换题库，不再占用一整行分段控件
+                    BankFilterBar(
+                        selectedName = selectedFilterBank?.name ?: "全部题库",
+                        count = visibleFavorites.size,
+                        onClick = { showBankFilterSheet = true }
                     )
                 }
                 if (visibleFavorites.isEmpty()) {
                     item {
                         Text(
-                            text = "当前题库还没有收藏题，切回「全部」看看。",
+                            text = if (selectedFilterBank != null) {
+                                "「${selectedFilterBank.name}」还没有收藏题，切换到全部题库看看。"
+                            } else {
+                                "当前题库还没有收藏题，切回「全部」看看。"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

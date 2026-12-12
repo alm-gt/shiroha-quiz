@@ -83,6 +83,8 @@
 
   var root = document.getElementById("root");
   var currentGen = 0;
+  // 本次渲染是否需要把最终 DOM 回传给原生（用于 Rendering 结果持久化）
+  var collectHtml = false;
 
   function bridge() {
     return (typeof ShirohaMath !== "undefined" && ShirohaMath) ? ShirohaMath : null;
@@ -90,6 +92,15 @@
 
   function report(gen, widthDp, clamped) {
     if (gen !== currentGen) return;
+    // 先回传 DOM 再回传尺寸：原生侧按同一顺序处理，测量回调里就能拿到 HTML，
+    // 不需要再额外 evaluateJavascript 一次（少一次跨进程往返，也不影响测量时序）。
+    if (collectHtml) {
+      collectHtml = false;
+      var b0 = bridge();
+      if (b0 && b0.onRenderedHtml) {
+        try { b0.onRenderedHtml(gen, root.innerHTML); } catch (e) { /* ignore */ }
+      }
+    }
     var rect = root.getBoundingClientRect();
     var height = Math.ceil(rect.height);
     if (!(height > 0)) {
@@ -174,6 +185,7 @@
     var gen = payload.gen;
     var widthDp = payload.widthDp;
     currentGen = gen;
+    collectHtml = payload.collectHtml === true;
     if (typeof katex === "undefined" || typeof katex.render !== "function" ||
         !Number.isFinite(widthDp) || widthDp <= 0) return false;
 
@@ -185,38 +197,63 @@
       root.textContent = "";
       renderSegments(payload.segments || []);
 
-      var clamped = style.maxLines > 0;
+      finishRender(gen, widthDp, style.maxLines > 0);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  };
 
-      // 先按 Compose 给出的宽度排版；若块级公式仍溢出，则测出真实宽度后整页展开，
-      // 由 Compose 层接管横向滚动，避免 CSS 内部裁剪把公式吃掉。
-      if (!clamped) {
-        var widest = 0;
-        var blocks = root.querySelectorAll(".math-block");
-        for (var j = 0; j < blocks.length; j++) {
-          var blockWidth = Math.max(
-            blocks[j].scrollWidth,
-            Math.ceil(blocks[j].getBoundingClientRect().width)
-          );
-          if (blockWidth > widest) widest = blockWidth;
-        }
-        if (widest > widthDp + 1) {
-          document.body.classList.add("expanded");
-          root.style.width = widest + "px";
-        } else {
-          document.body.classList.remove("expanded");
-          root.style.width = widthDp + "px";
-        }
+  /* 排版收尾：溢出检测 + 多次测量（字体加载完成后高度会变，必须重测）。 */
+  function finishRender(gen, widthDp, clamped) {
+    // 先按 Compose 给出的宽度排版；若块级公式仍溢出，则测出真实宽度后整页展开，
+    // 由 Compose 层接管横向滚动，避免 CSS 内部裁剪把公式吃掉。
+    if (!clamped) {
+      var widest = 0;
+      var blocks = root.querySelectorAll(".math-block");
+      for (var j = 0; j < blocks.length; j++) {
+        var blockWidth = Math.max(
+          blocks[j].scrollWidth,
+          Math.ceil(blocks[j].getBoundingClientRect().width)
+        );
+        if (blockWidth > widest) widest = blockWidth;
+      }
+      if (widest > widthDp + 1) {
+        document.body.classList.add("expanded");
+        root.style.width = widest + "px";
       } else {
         document.body.classList.remove("expanded");
+        root.style.width = widthDp + "px";
       }
+    } else {
+      document.body.classList.remove("expanded");
+    }
 
-      var measure = function () { report(gen, widthDp, clamped); };
-      measure();
-      window.setTimeout(measure, 32);
-      window.setTimeout(measure, 160);
-      if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
-        document.fonts.ready.then(measure);
-      }
+    var measure = function () { report(gen, widthDp, clamped); };
+    measure();
+    window.setTimeout(measure, 32);
+    window.setTimeout(measure, 160);
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+      document.fonts.ready.then(measure);
+    }
+  }
+
+  /**
+   * 命中 DOM 缓存：直接写回上次 KaTeX 生成好的 innerHTML，跳过 katex.render 的
+   * 词法分析/宏展开/排版计算，只保留测量与字体就绪重测。
+   * html 全部来自我们自己的渲染结果，样式类名与 KaTeX 输出一致。
+   */
+  window.ShirohaRenderCached = function (payload) {
+    var gen = payload.gen;
+    var widthDp = payload.widthDp;
+    currentGen = gen;
+    if (!Number.isFinite(widthDp) || widthDp <= 0) return false;
+    try {
+      root.style.width = widthDp + "px";
+      var style = payload.style || {};
+      applyStyle(style);
+      root.innerHTML = payload.html || "";
+      finishRender(gen, widthDp, (style.maxLines | 0) > 0);
       return true;
     } catch (err) {
       return false;

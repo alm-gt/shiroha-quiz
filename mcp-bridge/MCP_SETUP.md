@@ -1,7 +1,15 @@
 # Shiroha Quiz × MCP 联调指南
 
-给 Claude Desktop、本地 Ollama（配合 MCP 客户端）或任何支持 MCP 的 Agent 用的桥接说明。
-桥接进程跑在**电脑上**，通过局域网 HTTP 调用手机里的 App，App 不直接暴露到公网。
+给 Claude Desktop、本地 Ollama（配合 MCP 客户端）或任何支持 MCP 的 Agent 用的接入说明。
+
+有两条路，按需要选一条：
+
+| 方式 | 需要电脑装 Node | 地址填什么 | 适合 |
+|---|---|---|---|
+| **原生 MCP（推荐）** | 不需要 | `http://手机IP:8080/mcp`（SSE） | 支持 SSE/HTTP 传输的客户端 |
+| Node 桥接 | 需要 | 本地 stdio 进程 | 只支持 stdio 的老客户端 |
+
+原生 MCP 由 App 内的 NanoHTTPD 直接实现（Round 9），不再需要 `index.js`。
 
 ## 0. 前置条件
 
@@ -21,7 +29,60 @@
 
 > 令牌等同于这个 App 的 API 密码。若怀疑泄露，点「重置令牌」，旧令牌立即失效（服务会重启）。
 
-## 2. 安装桥接
+## 1.5 免密模式（可信网络）
+
+同一分组里有开关「局域网免密访问」，默认关闭。打开后：
+
+- **所有** HTTP / MCP 请求不再校验令牌，客户端里的 Token 可以留空或不填；
+- 同一 Wi-Fi 下任何设备都能控制你的题库，**只在自家网络打开**；
+- 界面下方常驻警告文案，开着的时候随时能看到风险提示。
+
+关闭开关即恢复令牌校验，无需重启 App（服务会自动重启一次）。
+
+## 1.6 原生 MCP 接入（无需 Node）
+
+App 在同一个 8080 端口上实现了标准 MCP 的 SSE 传输层：
+
+1. 客户端 `GET http://手机IP:8080/mcp`，带 `Authorization: Bearer <token>`（免密模式可不带）。
+2. 服务端返回 `text/event-stream`，第一条事件就是端点：
+
+```
+event: endpoint
+data: /mcp/message?sessionId=3f2c1a9b...
+```
+
+3. 客户端把 JSON-RPC 请求 `POST` 到 `/mcp/message?sessionId=...`，服务端**立即回 202**，
+   结果通过刚才那条 SSE 流推回来：
+
+```
+event: message
+data: {"jsonrpc":"2.0","id":1,"result":{...}}
+```
+
+支持的 JSON-RPC 方法：`initialize`、`ping`、`tools/list`、`tools/call`。
+工具与桥接版完全一致（`import_questions` / `trigger_sync` / `install_plugin` / `get_status`）。
+
+Claude Desktop 若走 HTTP 型 MCP 客户端，直接填 `http://192.168.1.20:8080/mcp` 与令牌即可；
+`claude_desktop_config.json` 里也可以写成：
+
+```json
+{
+  "mcpServers": {
+    "shiroha-quiz-direct": {
+      "type": "sse",
+      "url": "http://192.168.1.20:8080/mcp",
+      "headers": { "Authorization": "Bearer 把App里的32位令牌粘在这里" }
+    }
+  }
+}
+```
+
+连接保活：服务端每 15 秒发一条 `: keep-alive` 注释行；30 分钟没有任何读写的会话会被回收。
+客户端断开（`DELETE /mcp` 或直接断 TCP）时服务端同步清理会话。
+
+> 注意：Android 的 Doze / 省电策略可能在锁屏后限制后台网络。长时间不用请把 App 切到前台再连。
+
+## 2. 安装桥接（仅老客户端需要）
 
 ```bash
 cd shiroha-quiz/mcp-bridge
@@ -105,7 +166,8 @@ Authorization: Bearer <token>
 App 是否在前台？开关是否打开？手机与电脑是否在同一网段（很多路由器开了「AP 隔离」会挡住设备互访）。部分 Android 版本对后台进程有限制，锁屏后服务可能被回收，这是系统行为，App 侧不常驻。
 
 **401 但令牌没错**
-检查是否漏了 `Bearer ` 前缀，或复制时带了空格/换行。
+检查是否漏了 `Bearer ` 前缀，或复制时带了空格/换行。若已打开「局域网免密访问」仍报 401，
+说明这个开关没生效（旧版本）或服务在开关变化后没重启——关掉再打开一次开关即可。
 
 **`install_plugin` 返回 no_workspace**
 先在「设置工作区」里选一个目录。插件写入的是 `<工作区>/plugins/`，不设置就没有落点。

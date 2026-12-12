@@ -127,3 +127,25 @@ interface ReviewLogDao {
  * 快照写入：一个事务内完成「upsert + 删除多余行」，
  * 保证 Room 里的结构与内存状态始终一致，不出现半截数据。
  */
+
+/** 渲染结果缓存 DAO：只按哈希读写，容量由上层按 LRU 控制。 */
+@Dao
+interface RenderedHtmlDao {
+    @Query("SELECT html FROM rendered_html WHERE textHash = :textHash LIMIT 1")
+    fun html(textHash: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsert(entity: RenderedHtmlEntity)
+
+    @Query("SELECT * FROM rendered_html ORDER BY updatedAt DESC LIMIT :limit")
+    fun recent(limit: Int): List<RenderedHtmlEntity>
+
+    @Query("SELECT COUNT(*) FROM rendered_html")
+    fun count(): Int
+
+    @Query("DELETE FROM rendered_html")
+    fun clear()
+
+    @Query("DELETE FROM rendered_html WHERE textHash NOT IN (:keep)")
+    fun deleteExcept(keep: List<String>)
+}

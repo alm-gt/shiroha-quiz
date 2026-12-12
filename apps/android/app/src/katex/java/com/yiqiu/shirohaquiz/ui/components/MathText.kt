@@ -54,4 +54,6 @@ internal fun MathTextPrefetch(
 internal fun clearMathRenderCaches() {
     MathWebViewPool.clear()
     MathHeightCache.clear()
+    // DOM 缓存的失效条件是文本哈希，正常无需手删；这里是「重建渲染缓存」入口的强制清空。
+    com.yiqiu.shirohaquiz.core.text.MathDomCache.clear()
 }

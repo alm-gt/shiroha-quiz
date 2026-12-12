@@ -249,6 +249,48 @@ object RoomStore {
         }.onFailure { lastError = "更新单题耗时失败：${it.message}" }.getOrDefault(false)
     }
 
+    // ---------------------------------------------------------------- DOM 渲染缓存（Round 9）
+
+    /** 按文本哈希读渲染结果；没有就返回 null（调用方回退到正常 KaTeX 渲染）。 */
+    fun renderedHtml(textHash: String): String? = runCatching {
+        database?.renderedHtmlDao()?.html(textHash)
+    }.getOrNull()
+
+    /** 一次取回最近的 N 条，用于冷启动时把缓存灌进内存。 */
+    fun recentRenderedHtml(limit: Int): List<RenderedHtmlEntity> = runCatching {
+        database?.renderedHtmlDao()?.recent(limit).orEmpty()
+    }.getOrDefault(emptyList())
+
+    fun renderedHtmlCount(): Int = runCatching {
+        database?.renderedHtmlDao()?.count() ?: 0
+    }.getOrDefault(0)
+
+    /** 异步写入；缓存写失败不影响渲染，只记 lastError。 */
+    fun saveRenderedHtml(textHash: String, html: String, updatedAt: Long = System.currentTimeMillis()) {
+        val db = database ?: return
+        executor.execute {
+            runCatching {
+                db.renderedHtmlDao().upsert(RenderedHtmlEntity(textHash, html, updatedAt))
+            }.onFailure { lastError = "写入渲染缓存失败：${it.message}" }
+        }
+    }
+
+    /** 只保留给定的 key（LRU 淘汰用），其余删掉。 */
+    fun retainRenderedHtml(keep: List<String>) {
+        val db = database ?: return
+        executor.execute {
+            runCatching {
+                if (keep.isEmpty()) db.renderedHtmlDao().clear()
+                else db.renderedHtmlDao().deleteExcept(keep)
+            }
+        }
+    }
+
+    fun clearRenderedHtml() {
+        val db = database ?: return
+        executor.execute { runCatching { db.renderedHtmlDao().clear() } }
+    }
+
     fun reviewLogCount(): Int = runCatching {
         database?.reviewLogDao()?.count() ?: 0
     }.getOrDefault(0)

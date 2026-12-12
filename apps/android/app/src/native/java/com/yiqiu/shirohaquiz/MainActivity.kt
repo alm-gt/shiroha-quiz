@@ -58,6 +58,17 @@ class MainActivity : ComponentActivity() {
         com.yiqiu.shirohaquiz.sync.webdav.sync.WebDavColdStartSync.trigger(applicationContext)
         // 公式引擎预热：把 KaTeX 页面与字体提前加载进复用池，首屏含公式的题目即可直接注入。
         runCatching { com.yiqiu.shirohaquiz.ui.text.MathWebViewPool.prewarm(applicationContext) }
+        // DOM 渲染缓存预热：把最近落库的排版结果灌进内存 LRU，命中后跳过 KaTeX 解析。
+        // Room 是同步读，必须离开主线程；预热完成前 MathRichText 会走正常渲染路径，不影响首屏。
+        runCatching {
+            java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                Thread(r, "shiroha-domcache-warm").apply { isDaemon = true }
+            }.execute {
+                runCatching {
+                    com.yiqiu.shirohaquiz.core.text.MathDomCache.warm(applicationContext)
+                }
+            }
+        }
         // 插件体系：桥 + 插件来源（工作区 plugins/ 优先，回退 assets/plugins）
         runCatching {
             com.yiqiu.shirohaquiz.ui.text.MathPluginHost.bridge =

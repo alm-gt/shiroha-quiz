@@ -251,6 +251,7 @@ fun DataManagementScreen(
     var apiRunning by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiController.isRunning()) }
     var apiIp by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiController.lanIp()) }
     var apiToken by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.token(context)) }
+    var apiAnonymous by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.allowAnonymous(context)) }
     val scope = rememberCoroutineScope()
 
     fun reloadPlugins(): Int {
@@ -499,6 +500,26 @@ fun DataManagementScreen(
                         !checked -> "本地接口已关闭。"
                         ok -> "本地接口已启动：http://${apiIp ?: "127.0.0.1"}:${LocalApiSettings.DEFAULT_PORT}"
                         else -> "启动失败：${LocalApiController.lastError ?: "端口被占用"}"
+                    }
+                }
+            )
+            SettingsItemDivider()
+            SettingsSwitchItem(
+                title = "局域网免密访问",
+                subtitle = "开启后同一 WiFi 下任何设备均可控制，请仅在可信网络使用。",
+                checked = apiAnonymous,
+                onCheckedChange = { checked ->
+                    LocalApiSettings.setAllowAnonymous(context, checked)
+                    apiAnonymous = checked
+                    if (LocalApiController.isRunning()) {
+                        LocalApiController.stop()
+                        LocalApiController.start(context)
+                    }
+                    apiRunning = LocalApiController.isRunning()
+                    statusText = if (checked) {
+                        "已开启免密访问：同一 WiFi 下无需令牌。用完请及时关闭。"
+                    } else {
+                        "已关闭免密访问，恢复令牌校验。"
                     }
                 }
             )

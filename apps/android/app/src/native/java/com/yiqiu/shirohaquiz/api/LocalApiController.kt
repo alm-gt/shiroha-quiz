@@ -34,7 +34,12 @@ object LocalApiController {
         if (isRunning()) return true
         stop()
         val token = LocalApiSettings.token(app)
-        val candidate = LocalApiServer(app, token, LocalApiSettings.DEFAULT_PORT)
+        val candidate = LocalApiServer(
+            context = app,
+            token = token,
+            port = LocalApiSettings.DEFAULT_PORT,
+            allowAnonymous = LocalApiSettings.allowAnonymous(app)
+        )
         return try {
             candidate.start(NanoHttpdTimeout.SOCKET_READ_TIMEOUT, true)
             server = candidate

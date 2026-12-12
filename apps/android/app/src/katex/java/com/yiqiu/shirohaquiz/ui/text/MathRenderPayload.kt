@@ -28,16 +28,26 @@ internal object MathRenderPayload {
 
     private const val MAX_SCRIPT_CHARS = 128 * 1024
 
-    fun buildBoundedScript(layout: MathRenderLayout, generation: Int): String? =
-        buildScript(layout, generation).takeIf { it.length <= MAX_SCRIPT_CHARS }
+    fun buildBoundedScript(
+        layout: MathRenderLayout,
+        generation: Int,
+        collectHtml: Boolean = false
+    ): String? = buildScript(layout, generation, collectHtml)
+        .takeIf { it.length <= MAX_SCRIPT_CHARS }
 
-    fun buildScript(layout: MathRenderLayout, generation: Int): String {
+    fun buildScript(
+        layout: MathRenderLayout,
+        generation: Int,
+        collectHtml: Boolean = false
+    ): String {
         val (segments, style, widthDp) = layout
         val builder = StringBuilder(256 + segments.size * 48)
         builder.append("window.ShirohaRender(")
         builder.append('{')
         builder.append("\"gen\":").append(generation).append(',')
         builder.append("\"widthDp\":").append(widthDp).append(',')
+        // 只有首次渲染才要回传 DOM，命中缓存时不需要（本来就是从缓存来的）
+        if (collectHtml) builder.append("\"collectHtml\":true,")
 
         builder.append("\"style\":{")
         builder.append("\"fontSizePx\":").append(formatNumber(style.fontSizePx)).append(',')
@@ -73,6 +83,33 @@ internal object MathRenderPayload {
 
         builder.append("});")
         return builder.toString()
+    }
+
+    /**
+     * 命中 DOM 缓存时的注入脚本：不走 KaTeX，只把上次排版好的 innerHTML 写回 #root。
+     *
+     * 与 [buildScript] 共用同一套 style/gen 结构，页面里由 `ShirohaRenderCached` 承接，
+     * 因此测量、字体就绪重测、溢出展开这些收尾逻辑完全复用，高度结果与首次渲染一致。
+     */
+    fun buildCachedScript(layout: MathRenderLayout, generation: Int, html: String): String? {
+        if (html.isBlank()) return null
+        val (_, style, widthDp) = layout
+        val builder = StringBuilder(html.length + 256)
+        builder.append("window.ShirohaRenderCached(")
+        builder.append('{')
+        builder.append("\"gen\":").append(generation).append(',')
+        builder.append("\"widthDp\":").append(widthDp).append(',')
+        builder.append("\"style\":{")
+        builder.append("\"fontSizePx\":").append(formatNumber(style.fontSizePx)).append(',')
+        builder.append("\"lineHeightPx\":").append(formatNumber(style.lineHeightPx)).append(',')
+        builder.append("\"color\":\"").append(colorToCss(style.colorArgb)).append("\",")
+        builder.append("\"fontWeight\":\"").append(style.fontWeight).append("\",")
+        builder.append("\"textAlign\":\"").append(escapeJson(style.textAlign)).append('"').append(',')
+        builder.append("\"maxLines\":").append(style.maxLines)
+        builder.append("},")
+        builder.append("\"html\":\"").append(escapeJson(html)).append('"')
+        builder.append("});")
+        return builder.toString().takeIf { it.length <= MAX_SCRIPT_CHARS }
     }
 
     /** 供单元测试与调试使用。 */

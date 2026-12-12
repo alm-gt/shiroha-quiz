@@ -56,6 +56,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.yiqiu.shirohaquiz.state.BankFilterPreferences
+import com.yiqiu.shirohaquiz.ui.components.BankFilterBar
+import com.yiqiu.shirohaquiz.ui.components.BankFilterOption
+import com.yiqiu.shirohaquiz.ui.components.BankFilterSheet
 import com.yiqiu.shirohaquiz.ui.components.SegmentedSwitch
 import com.yiqiu.shirohaquiz.ui.components.SettingsItem
 import com.yiqiu.shirohaquiz.R
@@ -305,12 +309,17 @@ fun WrongBookScreen(
     }
 
     if (showScopeDialog) {
-        WrongBookScopeDialog(
+        WrongBookScopeSheet(
             banks = banks,
             wrongBook = allWrongBook,
             selectedScopeKey = effectiveScopeKey,
             onSelect = { key ->
                 selectedScopeKey = key
+                BankFilterPreferences.setWrongBookBankId(
+                    context,
+                    key.takeIf { it.startsWith(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX) }
+                        ?.removePrefix(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX)
+                )
                 selectedTypes = QuestionType.entries.toSet()
                 rememberCurrentWrongBookState()
                 showScopeDialog = false
@@ -533,6 +542,15 @@ fun WrongBookScreen(
             }
         } else {
             item {
+                // 统计行即筛选栏：点一下换题库范围，替代原来的独立「错题范围」设置项
+                BankFilterBar(
+                    selectedName = scopeLabel,
+                    count = wrongBook.size,
+                    unit = "条",
+                    onClick = { showScopeDialog = true }
+                )
+            }
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -671,8 +689,12 @@ fun WrongBookScreen(
     }
 }
 
+/**
+ * 错题范围抽屉（Round 9）：与收藏夹共用 [BankFilterSheet]，统一成「筛选栏 → 底部抽屉 → 单选」，
+ * 每行直接显示该题库的错题数，比原来的 AlertDialog 列表更贴近「看数量再选」的实际决策。
+ */
 @Composable
-private fun WrongBookScopeDialog(
+private fun WrongBookScopeSheet(
     banks: List<QuizBank>,
     wrongBook: List<WrongQuestionEntry>,
     selectedScopeKey: String,
@@ -680,50 +702,29 @@ private fun WrongBookScopeDialog(
     onDismiss: () -> Unit
 ) {
     val wrongCountByBank = wrongBook.groupingBy { it.bankId }.eachCount()
-    val groupedBanks = banks
-        .groupBy { it.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME } }
-        .entries
-        .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("选择错题范围") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WrongBookScopeOption(
-                    title = "全部题库",
-                    desc = "共 ${wrongBook.size} 道错题",
-                    selected = selectedScopeKey == WRONG_BOOK_PAGE_SCOPE_ALL,
-                    onClick = { onSelect(WRONG_BOOK_PAGE_SCOPE_ALL) }
-                )
-                groupedBanks.forEach { entry ->
-                    Text(
-                        text = entry.key,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ShirohaColors.TextSecondary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    entry.value.forEach { bank ->
-                        val key = WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + bank.id
-                        WrongBookScopeOption(
-                            title = bank.name,
-                            desc = "错题 ${wrongCountByBank[bank.id] ?: 0} 题 · 共 ${bank.questions.size} 题",
-                            selected = selectedScopeKey == key,
-                            onClick = { onSelect(key) }
-                        )
-                    }
-                }
-            }
+    val options = banks.map { bank ->
+        BankFilterOption(
+            bankId = bank.id,
+            name = bank.name,
+            count = wrongCountByBank[bank.id] ?: 0,
+            groupName = bank.groupName
+        )
+    }
+    val selectedBankId = selectedScopeKey
+        .takeIf { it.startsWith(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX) }
+        ?.removePrefix(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX)
+    BankFilterSheet(
+        title = "按题库筛选错题",
+        options = options,
+        totalCount = wrongBook.size,
+        selectedBankId = selectedBankId,
+        unit = "条",
+        onSelect = { bankId ->
+            onSelect(
+                bankId?.let { WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + it } ?: WRONG_BOOK_PAGE_SCOPE_ALL
+            )
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
+        onDismiss = onDismiss
     )
 }
 
