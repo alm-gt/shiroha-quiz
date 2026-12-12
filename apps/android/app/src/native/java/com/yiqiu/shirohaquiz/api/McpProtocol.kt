@@ -14,8 +14,8 @@ import org.json.JSONObject
 object McpProtocol {
 
     const val PROTOCOL_VERSION = "2024-11-05"
-    private const val SERVER_NAME = "shiroha-quiz"
-    private const val SERVER_VERSION = "1.0.0"
+    const val SERVER_NAME = "shiroha-quiz"
+    const val SERVER_VERSION = "1.0.0"
 
     /** 返回 null 表示这条消息是 notification，不需要回包。 */
     fun handle(context: Context, request: JSONObject): JSONObject? {

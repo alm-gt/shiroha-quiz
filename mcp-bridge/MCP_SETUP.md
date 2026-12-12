@@ -6,7 +6,8 @@
 
 | 方式 | 需要电脑装 Node | 地址填什么 | 适合 |
 |---|---|---|---|
-| **原生 MCP（推荐）** | 不需要 | `http://手机IP:8080/mcp`（SSE） | 支持 SSE/HTTP 传输的客户端 |
+| **原生 MCP · SSE** | 不需要 | `GET http://手机IP:8080/mcp`（`Accept: text/event-stream`） | 支持 SSE 的客户端 |
+| **原生 MCP · Streamable HTTP** | 不需要 | `POST http://手机IP:8080/mcp` | 只支持「POST 一问一答」的客户端（Operit 等） |
 | Node 桥接 | 需要 | 本地 stdio 进程 | 只支持 stdio 的老客户端 |
 
 原生 MCP 由 App 内的 NanoHTTPD 直接实现（Round 9），不再需要 `index.js`。
@@ -28,6 +29,21 @@
 - **访问令牌**：32 位十六进制串，点一下即可复制
 
 > 令牌等同于这个 App 的 API 密码。若怀疑泄露，点「重置令牌」，旧令牌立即失效（服务会重启）。
+
+## 1.4 服务真的活着吗？先 ping 一下
+
+不用令牌、不用任何客户端，**用手机浏览器**打开：
+
+```
+http://127.0.0.1:8080/api/v1/ping
+```
+
+看到 `pong` 就说明 HTTP 服务确实在监听；如果浏览器转圈/超时，按顺序排查：
+
+1. 「我的 → 数据管理 → AI 控制接口」开关是否真的在「运行中」（启动失败会自动弹回关闭并提示原因）；
+2. 是否开着 **VPN / 系统代理 / Clash 之类**——它们会把回环流量也劫走，关掉再试；
+3. 是否打开了「仅本机访问」，此时局域网 IP 连不上是预期行为；
+4. `adb logcat -s ShirohaMcp` 看服务端打点（启动绑定地址、每个请求的 method/path、401 原因）。
 
 ## 1.5 免密模式（可信网络）
 
@@ -77,7 +93,24 @@ Claude Desktop 若走 HTTP 型 MCP 客户端，直接填 `http://192.168.1.20:80
 }
 ```
 
-连接保活：服务端每 15 秒发一条 `: keep-alive` 注释行；30 分钟没有任何读写的会话会被回收。
+### Streamable HTTP（不需要长连接）
+
+同一个 `/mcp` 也接受 **POST**，一问一答，直接返回 JSON：
+
+```bash
+curl -s -X POST http://127.0.0.1:8080/mcp \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $SHIROHA_TOKEN" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+# {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05",...}}
+```
+
+- 有 `id` 的请求 → `200` + JSON-RPC 响应体；
+- 无 `id` 的通知（notification）→ `202` + 空体（规范如此）；
+- `GET /mcp` 但 `Accept` 不含 `text/event-stream`（比如浏览器直接打开）→ 返回一段服务信息 JSON，
+  **不会挂住转圈**。
+
+连接保活：SSE 轨道每 15 秒发一条 `: keep-alive` 注释行；30 分钟没有任何读写的会话会被回收。
 客户端断开（`DELETE /mcp` 或直接断 TCP）时服务端同步清理会话。
 
 > 注意：Android 的 Doze / 省电策略可能在锁屏后限制后台网络。长时间不用请把 App 切到前台再连。
@@ -152,6 +185,7 @@ Authorization: Bearer <token>
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
+| GET | `/api/v1/ping` | 返回纯文本 `pong`（**免鉴权**，用于浏览器自检） |
 | GET | `/api/v1/status` | 活跃题库 id / 名称、题库数、总题数 |
 | GET | `/api/v1/banks` | 全部题库：`id`、`name`、`questionCount`、`folderId`、`groupName` |
 | POST | `/api/v1/import` | `{"name":"...","questions":[...]}` 或直接贴整份 JSON 备份 |

@@ -2,7 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Local API / MCP 需要监听 socket 并接受局域网连接 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 读取网络状态：用于提示「是否处于 VPN / 代理」以及展示局域网地址 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:icon="@mipmap/ic_launcher_default"

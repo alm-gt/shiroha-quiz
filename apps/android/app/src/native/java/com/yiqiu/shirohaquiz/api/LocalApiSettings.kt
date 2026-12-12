@@ -16,6 +16,32 @@ object LocalApiSettings {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_TOKEN = "token"
     private const val KEY_ALLOW_ANONYMOUS = "allow_anonymous"
+    private const val KEY_LOCAL_ONLY = "local_only"
+
+    /** 监听全部网卡：手机连同一 Wi-Fi 的电脑 / MCP 客户端才能访问。 */
+    const val BIND_ALL = "0.0.0.0"
+
+    /** 只听回环：手机自身浏览器或 adb forward 可用，局域网其它设备连不上。 */
+    const val BIND_LOOPBACK = "127.0.0.1"
+
+    /**
+     * 监听地址。
+     *
+     * NanoHTTPD 的 `NanoHTTPD(port)` 会走默认通配绑定，在少数 ROM / 双栈环境下
+     * 表现为「只有 IPv6 通、IPv4 回环连不上」或反过来，所以这里显式传主机名。
+     */
+    fun bindHost(context: Context): String =
+        if (localOnly(context)) BIND_LOOPBACK else BIND_ALL
+
+    fun localOnly(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_LOCAL_ONLY, false)
+
+    fun setLocalOnly(context: Context, localOnly: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_LOCAL_ONLY, localOnly)
+            .apply()
+    }
 
     fun enabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)

@@ -252,6 +252,8 @@ fun DataManagementScreen(
     var apiIp by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiController.lanIp()) }
     var apiToken by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.token(context)) }
     var apiAnonymous by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.allowAnonymous(context)) }
+    var apiLocalOnly by remember { mutableStateOf(com.yiqiu.shirohaquiz.api.LocalApiSettings.localOnly(context)) }
+    var apiError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun reloadPlugins(): Int {
@@ -483,23 +485,61 @@ fun DataManagementScreen(
 
         SettingsGroup(
             title = "AI 控制接口 (Local API)",
-            footer = "局域网内可访问：GET /api/v1/status、GET /api/v1/banks、POST /api/v1/import、" +
-                "POST /api/v1/sync、POST /api/v1/plugins。所有请求需要 Authorization: Bearer <令牌>。"
+            footer = "局域网内可访问：GET /api/v1/ping、GET /api/v1/status、GET /api/v1/banks、" +
+                "POST /api/v1/import、POST /api/v1/sync、POST /api/v1/plugins。" +
+                "除 /api/v1/ping 外都需要请求头 Authorization: Bearer <令牌>。" +
+                "MCP 支持两种接法：GET /mcp（Accept: text/event-stream）走 SSE，" +
+                "POST /mcp 走 Streamable HTTP（一问一答，直接返回 JSON）。" +
+                "\n自检：用手机浏览器打开 http://127.0.0.1:${LocalApiSettings.DEFAULT_PORT}/api/v1/ping ，" +
+                "能看到 pong 就说明服务真的活着。" +
+                "\n若浏览器访问 127.0.0.1 超时，请检查是否开启了 VPN 或系统代理" +
+                "（代理会把回环流量也劫走），关闭后重试；仍失败可看 adb logcat -s ShirohaMcp。"
         ) {
             SettingsSwitchItem(
                 title = "启用本地接口",
-                subtitle = if (apiRunning) "运行中 · ${LocalApiSettings.DEFAULT_PORT} 端口" else "已关闭",
+                subtitle = when {
+                    apiRunning -> "运行中 · ${apiLocalOnly.let { if (it) "127.0.0.1" else "0.0.0.0" }}:${LocalApiSettings.DEFAULT_PORT}"
+                    apiError != null -> "启动失败：$apiError"
+                    else -> "已关闭"
+                },
                 checked = apiEnabled,
                 onCheckedChange = { checked ->
-                    LocalApiSettings.setEnabled(context, checked)
-                    val ok = if (checked) LocalApiController.start(context) else run { LocalApiController.stop(); true }
-                    apiEnabled = checked
+                    // toggle 内部保证「启动失败即回滚」，UI 只负责如实显示结果
+                    val result = LocalApiController.toggle(context, checked)
+                    val ok = result.enabled == checked
+                    apiEnabled = result.enabled
+                    apiError = result.error
                     apiRunning = LocalApiController.isRunning()
                     apiIp = LocalApiController.lanIp()
+                    if (checked && !ok) {
+                        android.widget.Toast.makeText(
+                            context,
+                            "本地接口启动失败：${apiError ?: "端口被占用"}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
                     statusText = when {
                         !checked -> "本地接口已关闭。"
-                        ok -> "本地接口已启动：http://${apiIp ?: "127.0.0.1"}:${LocalApiSettings.DEFAULT_PORT}"
-                        else -> "启动失败：${LocalApiController.lastError ?: "端口被占用"}"
+                        ok -> "本地接口已启动：http://${LocalApiController.displayHost(context)}:${LocalApiSettings.DEFAULT_PORT}"
+                        else -> "启动失败：${apiError ?: "端口被占用"}"
+                    }
+                }
+            )
+            SettingsItemDivider()
+            SettingsSwitchItem(
+                title = "仅本机访问（127.0.0.1）",
+                subtitle = "开启后只监听回环地址，局域网其它设备连不上；关闭则监听 0.0.0.0 供同网段访问。",
+                checked = apiLocalOnly,
+                onCheckedChange = { checked ->
+                    LocalApiSettings.setLocalOnly(context, checked)
+                    apiLocalOnly = checked
+                    if (LocalApiController.isRunning()) LocalApiController.restart(context)
+                    apiRunning = LocalApiController.isRunning()
+                    apiIp = LocalApiController.lanIp()
+                    statusText = if (checked) {
+                        "已切换为仅本机访问：http://127.0.0.1:${LocalApiSettings.DEFAULT_PORT}"
+                    } else {
+                        "已允许局域网访问：http://${apiIp ?: "127.0.0.1"}:${LocalApiSettings.DEFAULT_PORT}"
                     }
                 }
             )
@@ -526,13 +566,17 @@ fun DataManagementScreen(
             SettingsItemDivider()
             SettingsItem(
                 title = "局域网地址",
-                subtitle = "http://${apiIp ?: "127.0.0.1"}:${LocalApiSettings.DEFAULT_PORT}",
+                subtitle = "http://${if (apiLocalOnly) "127.0.0.1" else (apiIp ?: "127.0.0.1")}:${LocalApiSettings.DEFAULT_PORT}",
                 icon = Icons.Rounded.Tune
             )
             SettingsItemDivider()
             SettingsItem(
                 title = "访问令牌",
-                subtitle = apiToken,
+                subtitle = if (apiAnonymous) {
+                    "免密访问已开启，客户端可不带令牌。令牌：$apiToken"
+                } else {
+                    "请求头格式：Authorization: Bearer $apiToken"
+                },
                 icon = Icons.Rounded.Settings,
                 showChevron = true,
                 onClick = {
