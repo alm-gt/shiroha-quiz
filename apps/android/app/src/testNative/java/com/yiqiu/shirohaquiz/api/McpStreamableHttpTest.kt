@@ -97,9 +97,9 @@ class McpStreamableHttpTest {
             .getJSONObject("result")
             .getJSONArray("tools")
         val names = (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }.toSet()
-        assertEquals(
-            setOf("import_questions", "trigger_sync", "install_plugin", "get_status"),
-            names
+        // Round 11：只要求基础四件套仍在，允许工具矩阵继续扩张
+        assertTrue(
+            names.containsAll(setOf("import_questions", "trigger_sync", "install_plugin", "get_status"))
         )
 
         val callReply = postMcp(

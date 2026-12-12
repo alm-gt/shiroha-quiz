@@ -71,9 +71,16 @@ object VaultWorkspace {
         return Uri.decode(raw).ifBlank { null }
     }
 
+    /**
+     * 测试注入点：单测没有 DocumentsProvider，用一个内存实现替掉 SAF。
+     * 生产路径永远为 null，行为不变。
+     */
+    @Volatile
+    internal var testFs: WorkspaceFs? = null
+
     /** 工作区的文件系统视图；没设置工作区时返回 null。 */
     fun workspaceFs(context: Context): WorkspaceFs? =
-        treeUri(context)?.let { SafWorkspaceFs(context, it) }
+        testFs ?: treeUri(context)?.let { SafWorkspaceFs(context, it) }
 
     /** 确保工作区下的某个子目录存在（例如 inbox / plugins），返回其 docUri。 */
     fun ensureDirUri(context: Context, name: String): Uri? {

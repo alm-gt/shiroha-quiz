@@ -89,6 +89,19 @@ internal object MathDomCache {
         misses = 0L
     }
 
+    /**
+     * 精确失效一条：题干/解析被改写后调用。
+     *
+     * 缓存键是文本哈希，理论上文本一改就自然 miss；但旧条目会一直占着 L2 空间，
+     * 而且真机上的「同一段文本被改回原样」会让旧排版复活，所以写操作要显式删掉。
+     */
+    fun invalidate(context: Context?, text: String) {
+        if (context == null || text.isBlank()) return
+        val key = hashOf(text)
+        synchronized(this) { memory.remove(key) }
+        RoomStore.deleteRenderedHtml(key)
+    }
+
     fun invalidateAll(context: Context?) {
         clear()
         warmed = false

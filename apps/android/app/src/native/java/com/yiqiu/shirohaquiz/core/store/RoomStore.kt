@@ -286,6 +286,12 @@ object RoomStore {
         }
     }
 
+    /** 删单条：题目文本被改写后，旧文本的排版结果已经没用了。 */
+    fun deleteRenderedHtml(textHash: String) {
+        val db = database ?: return
+        executor.execute { runCatching { db.renderedHtmlDao().delete(textHash) } }
+    }
+
     fun clearRenderedHtml() {
         val db = database ?: return
         executor.execute { runCatching { db.renderedHtmlDao().clear() } }

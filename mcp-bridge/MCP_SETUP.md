@@ -158,18 +158,66 @@ curl -s -H "Authorization: Bearer $SHIROHA_TOKEN" $SHIROHA_API_URL/api/v1/status
 
 ## 4. 可用 Tools
 
+工具共 16 个，描述里带 `[Read]` / `[Write]` / `[Batch]` / `[Files]` 前缀，客户端可直接据此判断风险等级。
+
+### 只读
+
 | Tool | 入参 | 说明 |
 |---|---|---|
-| `import_questions` | `name`, `questions[]` | 新建一个题库。`questions` 每项：`question`（必填）、`answer`（必填）、`options[]`、`analysis`、`type` |
-| `trigger_sync` | 无 | 触发 WebDAV 差分同步，返回 202 后异步执行 |
-| `install_plugin` | `filename`, `content` | 写工作区 `plugins/`；同名覆盖；上限 256 KB；只接受 `.js` / `.css` |
-| `get_status` | 无 | 活跃题库、题库数、总题量 |
+| `[Read] list_questions` | `bankId?`（缺省=当前题库）、`filter?`=`all`/`wrong_book`/`favorite`、`page?`=1、`pageSize?`=20（≤100） | 分页列题，`questionPreview` 截断 80 字 |
+| `[Read] get_question` | `bankId`, `questionId` | 单题全量：题干/选项/答案/解析（**原始 LaTeX 源码，非 HTML**）+ 错题记录 + FSRS 状态 |
+| `[Read] search_questions` | `keyword`, `bankId?`（缺省=全部题库）、`limit?`=20（≤100） | 在题干与解析中模糊匹配，`snippet` 取关键词前后各 40 字 |
+| `[Read] get_study_stats` | `period?`=`today`/`week`/`month`/`all` | 答题量、正确率、错题/收藏数、平均用时、按日拆解 |
+| `[Read] list_workspace_files` | `dir?`=`inbox`/`plugins` | 列文件（名称/大小/修改时间） |
+| `[Read] read_workspace_file` | `path`（如 `inbox/数学.md`） | 读文本；超 64 KB 截断并返回 `truncated: true` |
+| `[Read] get_status` | 无 | 活跃题库、题库数、总题量 |
 
-示例对话：
+### 写入（默认要求确认）
 
-> 帮我把下面 10 道单选整理成题库「线性代数 第一章」，解析也一起写进去。
+| Tool | 入参 | 保护 |
+|---|---|---|
+| `[Write] update_question` | `bankId`, `questionId`, `patch{question/options/answer/analysis}` | 只改传入字段；题干或解析变更时同步清掉该文本的排版缓存（`cacheInvalidated: true`） |
+| `[Write] add_question` | `bankId`, `question{...}` | 走导入同款单题校验 |
+| `[Write] delete_question` | `bankId`, `questionId`, `confirm`=false | 不传 `confirm` 只返回 `needConfirm: true` |
+| `[Write] write_workspace_file` | `path`, `content`, `confirm`=false | 仅 `inbox/`（.md/.txt/.json/.csv）与 `plugins/`（.js/.css）；禁 `../`；≤256 KB |
+| `[Write] import_questions` | `name`, `questions[]` | 新建题库 |
+| `[Write] install_plugin` | `filename`, `content` | 写 `plugins/`，≤256 KB |
+| `[Write] trigger_sync` | 无 | 触发 WebDAV 差分同步 |
 
-Claude 会调用 `import_questions`，App 立刻出现新题库，并自动完成题目编号与选项校验。
+### 批处理
+
+| Tool | 入参 | 保护 |
+|---|---|---|
+| `[Batch] batch_update_questions` | `bankId`, `updates[{questionId,patch}]`, `dryRun`=**true** | 默认只预览 `willUpdate` 与前后对照；确认后传 `dryRun=false` 才落库。单次 ≤200 条 |
+| `[Batch] batch_delete_questions` | `bankId`, `questionIds[]`, `confirm`=false | 单次 ≤50 条，超限直接报 `too_many_ids` |
+
+任何工具发生一次瞬时 IO 异常（如数据库锁冲突）会在 100 ms 后自动重试一次，仍失败才返回错误。
+
+### 四个典型用法
+
+**1. 列出「数学」题库的前 10 道题**
+
+> 帮我列出「数学」题库的前 10 道题。
+
+→ `list_questions {bankId: "数学对应的 id", page: 1, pageSize: 10}`
+
+**2. 搜索包含「极限」的所有错题**
+
+> 搜索包含「极限」的所有错题。
+
+→ `search_questions {keyword: "极限"}` 拿到 `matches`，再对命中的 `questionId` 调 `get_question` 确认，或直接 `list_questions {filter: "wrong_book"}` 交叉核对。
+
+**3. 先预览改解析，再执行**
+
+> 先预览把第 3 题的解析改成「洛必达法则需先验证 0/0 型」，确认无误后再执行。
+
+→ 第一次 `batch_update_questions {dryRun: true}`（或 `update_question` 单条），把 `preview` 里的前后对照贴给用户看；用户点头后再发一次 `dryRun: false`。
+
+**4. 生成这周的学习统计摘要**
+
+> 生成本周的学习统计摘要。
+
+→ `get_study_stats {period: "week"}`，按 `dailyBreakdown` 写成几句话即可。
 
 ## 5. 本地 Ollama / 其他 MCP 客户端
 

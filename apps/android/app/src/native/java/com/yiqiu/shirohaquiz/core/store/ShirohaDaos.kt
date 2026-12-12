@@ -146,6 +146,9 @@ interface RenderedHtmlDao {
     @Query("DELETE FROM rendered_html")
     fun clear()
 
+    @Query("DELETE FROM rendered_html WHERE textHash = :textHash")
+    fun delete(textHash: String)
+
     @Query("DELETE FROM rendered_html WHERE textHash NOT IN (:keep)")
     fun deleteExcept(keep: List<String>)
 }

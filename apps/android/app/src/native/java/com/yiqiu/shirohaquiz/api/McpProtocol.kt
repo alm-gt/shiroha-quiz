@@ -62,120 +62,70 @@ object McpProtocol {
         )
         .put(
             "instructions",
-            "Shiroha Quiz 题库控制接口：可导入题目、触发 WebDAV 同步、安装插件、查询状态。"
+            "Shiroha Quiz 题库控制接口。只读工具可直接调用；写/删必须 confirm=true 或 dryRun=false；" +
+                "批量修改请先 dryRun=true 预览给用户确认。题干与解析返回原始 LaTeX 源码。"
         )
 
-    fun tools(): JSONArray {
-        val array = JSONArray()
-        array.put(
-            JSONObject()
-                .put("name", "import_questions")
-                .put("description", "把一组题目导入 Shiroha Quiz，新建一个题库")
-                .put(
-                    "inputSchema",
-                    JSONObject()
-                        .put("type", "object")
-                        .put(
-                            "properties",
-                            JSONObject()
-                                .put("name", JSONObject().put("type", "string").put("description", "题库名称"))
-                                .put(
-                                    "questions",
-                                    JSONObject()
-                                        .put("type", "array")
-                                        .put("description", "题目数组，至少包含 question 与 answer")
-                                        .put(
-                                            "items",
-                                            JSONObject()
-                                                .put("type", "object")
-                                                .put(
-                                                    "properties",
-                                                    JSONObject()
-                                                        .put("question", JSONObject().put("type", "string"))
-                                                        .put(
-                                                            "options",
-                                                            JSONObject().put("type", "array").put(
-                                                                "items",
-                                                                JSONObject().put("type", "object")
-                                                                    .put("properties", JSONObject()
-                                                                        .put("key", JSONObject().put("type", "string"))
-                                                                        .put("text", JSONObject().put("type", "string")))
-                                                            )
-                                                        )
-                                                        .put("answer", JSONObject().put("type", "array")
-                                                            .put("items", JSONObject().put("type", "string")))
-                                                        .put("analysis", JSONObject().put("type", "string"))
-                                                        .put("type", JSONObject().put("type", "string"))
-                                                )
-                                                .put("required", JSONArray().put("question").put("answer"))
-                                        )
-                                )
-                        )
-                        .put("required", JSONArray().put("name").put("questions"))
-                )
-        )
-        array.put(
-            JSONObject()
-                .put("name", "trigger_sync")
-                .put("description", "触发一次 WebDAV 差分同步（异步执行）")
-                .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
-        )
-        array.put(
-            JSONObject()
-                .put("name", "install_plugin")
-                .put("description", "往工作区 plugins/ 写入一个 .js / .css 插件，上层限制 256 KB")
-                .put(
-                    "inputSchema",
-                    JSONObject()
-                        .put("type", "object")
-                        .put(
-                            "properties",
-                            JSONObject()
-                                .put("filename", JSONObject().put("type", "string"))
-                                .put("content", JSONObject().put("type", "string"))
-                        )
-                        .put("required", JSONArray().put("filename").put("content"))
-                )
-        )
-        array.put(
-            JSONObject()
-                .put("name", "get_status")
-                .put("description", "查看活跃题库、题库数量与总题量")
-                .put("inputSchema", JSONObject().put("type", "object").put("properties", JSONObject()))
-        )
-        return array
-    }
+    /** 工具清单统一由 [McpToolCatalog] 提供（含 [Read]/[Write]/[Batch]/[Files] 分组标签）。 */
+    fun tools(): JSONArray = McpToolCatalog.tools()
 
     private fun callTool(context: Context, params: JSONObject): JSONObject {
         val name = params.optString("name")
         val arguments = params.optJSONObject("arguments") ?: JSONObject()
         return try {
-            val payload = when (name) {
-                "import_questions" -> {
-                    val request = JSONObject()
-                        .put("name", arguments.optString("name"))
-                        .put("questions", arguments.optJSONArray("questions") ?: JSONArray())
-                    ShirohaApiActions.importJson(context, request.toString())
-                }
-                "trigger_sync" -> {
-                    ShirohaApiActions.triggerSync(context)
-                    JSONObject().put("ok", true).put("accepted", true).put("message", "已触发 WebDAV 差分同步")
-                }
-                "install_plugin" -> ShirohaApiActions.installPlugin(
-                    context,
-                    arguments.optString("filename"),
-                    arguments.optString("content")
-                )
-                "get_status" -> ShirohaApiActions.status(context)
-                else -> return toolResult("未知工具：$name", isError = true)
-            }
+            // 瞬时 IO（数据库锁冲突、SAF provider 抖动）重试一次再报错
+            val payload = McpToolActions.retryOnce { dispatch(context, name, arguments) }
             toolResult(payload.toString(2), isError = false)
         } catch (error: ApiException) {
-            toolResult(error.message ?: error.error, isError = true)
+            toolResult(
+                JSONObject()
+                    .put("error", error.error)
+                    .put("message", error.message ?: error.error)
+                    .toString(2),
+                isError = true
+            )
         } catch (error: Throwable) {
             toolResult(error.message ?: "执行失败", isError = true)
         }
     }
+
+    private fun dispatch(context: Context, name: String, arguments: JSONObject): JSONObject =
+        when (name) {
+            // 只读
+            "list_questions" -> McpToolActions.listQuestions(context, arguments)
+            "get_question" -> McpToolActions.getQuestion(context, arguments)
+            "search_questions" -> McpToolActions.searchQuestions(context, arguments)
+            "get_study_stats" -> McpToolActions.getStudyStats(context, arguments)
+            "get_status" -> ShirohaApiActions.status(context)
+            // 写
+            "update_question" -> McpToolActions.updateQuestion(context, arguments)
+            "add_question" -> McpToolActions.addQuestion(context, arguments)
+            "delete_question" -> McpToolActions.deleteQuestion(context, arguments)
+            "import_questions" -> ShirohaApiActions.importJson(
+                context,
+                JSONObject()
+                    .put("name", arguments.optString("name"))
+                    .put("questions", arguments.optJSONArray("questions") ?: JSONArray())
+                    .toString()
+            )
+            "trigger_sync" -> {
+                ShirohaApiActions.triggerSync(context)
+                JSONObject().put("ok", true).put("accepted", true).put("message", "已触发 WebDAV 差分同步")
+            }
+            "install_plugin" -> ShirohaApiActions.installPlugin(
+                context,
+                arguments.optString("filename"),
+                arguments.optString("content")
+            )
+            // 批处理
+            "batch_update_questions" -> McpToolActions.batchUpdateQuestions(context, arguments)
+            "batch_delete_questions" -> McpToolActions.batchDeleteQuestions(context, arguments)
+            // 工作区
+            "list_workspace_files" -> McpToolActions.listWorkspaceFiles(context, arguments)
+            "read_workspace_file" -> McpToolActions.readWorkspaceFile(context, arguments)
+            "write_workspace_file" -> McpToolActions.writeWorkspaceFile(context, arguments)
+            else -> throw ApiException("unknown_tool", "未知工具：$name")
+        }
 
     private fun toolResult(text: String, isError: Boolean): JSONObject = JSONObject()
         .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))

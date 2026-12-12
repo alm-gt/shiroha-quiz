@@ -5704,6 +5704,10 @@ object QuizRepository {
     /** FSRS 状态键：同一个题目在不同题库里独立记忆。 */
     private fun fsrsKey(bankId: String, questionId: String): String = "$bankId::$questionId"
 
+    /** 只读快照：MCP `get_question` 需要把复习状态一并给外部 AI。 */
+    fun fsrsSnapshot(bankId: String, questionId: String): FsrsCardState =
+        fsrsStateOf(bankId, questionId)
+
     private fun fsrsStateOf(bankId: String, questionId: String): FsrsCardState =
         fsrsStates[fsrsKey(bankId, questionId)] ?: FsrsAdapter.initialState()
 

@@ -178,11 +178,11 @@ class McpSseTest {
             post("/mcp/message?sessionId=$sessionId", request("tools/list", id = 2))
             val listResponse = JSONObject(events.poll(5, TimeUnit.SECONDS)!!.data)
             val tools = listResponse.getJSONObject("result").getJSONArray("tools")
-            assertEquals(4, tools.length())
+            // Round 11：工具从 4 个扩到 16 个，这里只锁协议通路，不再锁死数量
+            assertTrue(tools.length() >= 4)
             val names = (0 until tools.length()).map { tools.getJSONObject(it).optString("name") }.toSet()
-            assertEquals(
-                setOf("import_questions", "trigger_sync", "install_plugin", "get_status"),
-                names
+            assertTrue(
+                names.containsAll(setOf("import_questions", "trigger_sync", "install_plugin", "get_status"))
             )
 
             val callParams = JSONObject()
