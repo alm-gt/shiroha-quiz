@@ -41,13 +41,14 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
-            versionCode = if (latexComparison != null) 222 else 221
+            // Round 12.2：默认包 versionCode 221 → 222，便于确认装的是修好 ImportScreen 的包。
+            versionCode = if (latexComparison != null) 223 else 222
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
             versionName = when {
-                latexComparison != null -> "0.9.19-$latexComparison-test-builtin"
-                noRatex -> "0.9.19-lite"
-                else -> "0.9.19"
+                latexComparison != null -> "0.9.20-$latexComparison-test-builtin"
+                noRatex -> "0.9.20-lite"
+                else -> "0.9.20"
             }
             if (latexComparison != null) {
                 applicationIdSuffix = ".$latexComparison.test"

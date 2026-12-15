@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,8 +43,10 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ import com.yiqiu.shirohaquiz.ui.screens.BankBatchAnalysisScreen
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.document.DocumentRecognitionManager
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.ui.components.DocumentTaskCapsule
 import com.yiqiu.shirohaquiz.ui.screens.AboutScreen
 import com.yiqiu.shirohaquiz.ui.screens.AiSettingsScreen
@@ -208,6 +213,13 @@ fun ShirohaAppShell() {
     var routeBackStack by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var selectedRootTab by rememberSaveable { mutableStateOf(MainTab.Home) }
 
+    var navFailure by remember { mutableStateOf<Throwable?>(null) }
+
+    fun reportNavFailure(label: String, throwable: Throwable) {
+        AppLog.e("Nav", "导航异常：$label", throwable)
+        navFailure = throwable
+    }
+
     fun currentRouteSnapshot() = AppRouteSnapshot(
         tab = currentTab,
         bankId = detailBankId,
@@ -219,44 +231,56 @@ fun ShirohaAppShell() {
         bankId: String? = null,
         recordId: String? = null
     ) {
-        val targetBankId = bankId ?: detailBankId
-        val targetRecordId = recordId ?: detailRecordId
-        if (
-            currentTab == target &&
-            detailBankId == targetBankId &&
-            detailRecordId == targetRecordId
-        ) {
-            return
+        try {
+            val targetBankId = bankId ?: detailBankId
+            val targetRecordId = recordId ?: detailRecordId
+            if (
+                currentTab == target &&
+                detailBankId == targetBankId &&
+                detailRecordId == targetRecordId
+            ) {
+                return
+            }
+            routeBackStack = routeBackStack + currentRouteSnapshot().encode()
+            detailBankId = targetBankId
+            detailRecordId = targetRecordId
+            currentTab = target
+        } catch (throwable: Throwable) {
+            reportNavFailure("navigateTo -> " + target.name, throwable)
         }
-        routeBackStack = routeBackStack + currentRouteSnapshot().encode()
-        detailBankId = targetBankId
-        detailRecordId = targetRecordId
-        currentTab = target
     }
 
     fun navigateRoot(target: MainTab) {
-        routeBackStack = emptyList()
-        currentTab = target
-        if (target.showInBottomBar) {
-            selectedRootTab = target
+        try {
+            routeBackStack = emptyList()
+            currentTab = target
+            if (target.showInBottomBar) {
+                selectedRootTab = target
+            }
+        } catch (throwable: Throwable) {
+            reportNavFailure("navigateRoot -> " + target.name, throwable)
         }
     }
 
     fun navigateBack() {
-        val previous = routeBackStack.lastOrNull()?.let(::decodeRouteSnapshot)
-        if (previous != null) {
-            routeBackStack = routeBackStack.dropLast(1)
-            if (previous.tab in setOf(MainTab.BankDetail, MainTab.BankReview, MainTab.BankBatchAnalysis)) {
-                detailBankId = previous.bankId
+        try {
+            val previous = routeBackStack.lastOrNull()?.let(::decodeRouteSnapshot)
+            if (previous != null) {
+                routeBackStack = routeBackStack.dropLast(1)
+                if (previous.tab in setOf(MainTab.BankDetail, MainTab.BankReview, MainTab.BankBatchAnalysis)) {
+                    detailBankId = previous.bankId
+                }
+                if (previous.tab == MainTab.RecordDetail) {
+                    detailRecordId = previous.recordId
+                }
+                currentTab = previous.tab
+                return
             }
-            if (previous.tab == MainTab.RecordDetail) {
-                detailRecordId = previous.recordId
+            currentTab.fallbackBackTarget()?.let { fallback ->
+                currentTab = fallback
             }
-            currentTab = previous.tab
-            return
-        }
-        currentTab.fallbackBackTarget()?.let { fallback ->
-            currentTab = fallback
+        } catch (throwable: Throwable) {
+            reportNavFailure("navigateBack from " + currentTab.name, throwable)
         }
     }
 
@@ -269,6 +293,26 @@ fun ShirohaAppShell() {
         val useSideNavigation = QuizRepository.tabletSideNavigationEnabled &&
             maxWidth >= 600.dp &&
             maxHeight >= 480.dp
+
+        // Round 12.2：上次若死在导入页，本次启动给一次可读提示。
+        ImportCrashNoticeHost()
+
+        // Round 12.2：导航异常只弹一次可读提示，不把整个 App 带走。
+        navFailure?.let { failure ->
+            AlertDialog(
+                onDismissRequest = { navFailure = null },
+                title = { Text("导航出现异常") },
+                text = {
+                    Text(
+                        failure.javaClass.simpleName + "：" + (failure.message ?: "未知错误") +
+                            "\n\n已记录到运行日志，可在 我的 → 运行日志 查看。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { navFailure = null }) { Text("知道了") }
+                }
+            )
+        }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -399,17 +443,25 @@ fun ShirohaAppShell() {
                         MainTab.PracticeQuickEdit -> PracticeQuickEditScreen(
                             onBack = { navigateBack() }
                         )
-                        MainTab.Import -> ImportScreen(
-                            sourceDraft = importSourceDraft,
-                            onImportSaved = {
-                                importSourceDraft.reset()
-                                navigateRoot(MainTab.Home)
-                            },
-                            onOpenPreference = { navigateTo(MainTab.AiSettings) },
-                            onOpenDocumentRecognition = { navigateTo(MainTab.DocumentRecognition) },
-                            ocrImportDraft = DocumentRecognitionManager.pendingImportDraft,
-                            onOcrImportDraftConsumed = DocumentRecognitionManager::consumePendingImportDraft
-                        )
+                        // Round 12.2：导入页的兜底在进程级完成（见 ImportCrashGuard）。
+                        // 组合内不能 try/catch，因此进入前打标记、组合成功后清标记，
+                        // 下次启动若发现标记仍在就提示并留在首页。
+                        MainTab.Import -> {
+                            val guardContext = LocalContext.current
+                            LaunchedEffect(Unit) { ImportCrashGuard.markOpening(guardContext) }
+                            ImportScreen(
+                                sourceDraft = importSourceDraft,
+                                onImportSaved = {
+                                    importSourceDraft.reset()
+                                    navigateRoot(MainTab.Home)
+                                },
+                                onOpenPreference = { navigateTo(MainTab.AiSettings) },
+                                onOpenDocumentRecognition = { navigateTo(MainTab.DocumentRecognition) },
+                                ocrImportDraft = DocumentRecognitionManager.pendingImportDraft,
+                                onOcrImportDraftConsumed = DocumentRecognitionManager::consumePendingImportDraft
+                            )
+                            LaunchedEffect(Unit) { ImportCrashGuard.markOpened(guardContext) }
+                        }
                         MainTab.Me -> MeScreen(
                             onOpenRecords = { navigateTo(MainTab.Records) },
                             onOpenAppearancePreference = { navigateTo(MainTab.AppearancePreference) },

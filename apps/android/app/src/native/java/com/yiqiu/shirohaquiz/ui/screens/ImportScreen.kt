@@ -175,101 +175,56 @@ internal fun ImportScreen(
     ocrImportDraft: DocumentImportDraft? = null,
     onOcrImportDraftConsumed: (String) -> Unit = {}
 ) {
+    // Round 12.2：状态收拢到 ImportUiState，动作收拢到 ImportActions，
+    // 布局按分区拆到 ImportSections.kt / ImportDialogs.kt，
+    // 避免单个 Composable 方法过大触发 ART verifier 拒绝（VerifyError）。
     val context = LocalContext.current
     val importScope = rememberCoroutineScope()
-    var rawText by sourceDraft.rawText
-    var answerText by sourceDraft.answerText
-    var importedImages by sourceDraft.importedImages
-    var importedImageAssignments by sourceDraft.importedImageAssignments
-    var ocrImportActive by sourceDraft.ocrImportActive
-    var selectedFileName by sourceDraft.selectedFileName
-    var selectedAnswerFileName by sourceDraft.selectedAnswerFileName
-    var importResult by remember { mutableStateOf<ImportResult?>(null) }
-    var editableQuestions by remember { mutableStateOf<List<Question>>(emptyList()) }
-    var importedChapters by remember { mutableStateOf(emptyList<BankChapter>()) }
-    var keepImportChapters by remember { mutableStateOf(true) }
-    var reviewMode by rememberSaveable { mutableStateOf(false) }
-    var reviewIndex by rememberSaveable { mutableStateOf(0) }
-    var reviewEditingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-    var reviewEditFromFilterList by rememberSaveable { mutableStateOf(false) }
-    var reviewFilterListFocusTick by rememberSaveable { mutableStateOf(0) }
-    var reviewFilterName by rememberSaveable { mutableStateOf(ReviewFilter.ALL.name) }
-    var statusText by rememberSaveable {
-        mutableStateOf("")
-    }
-    var isStatusWarn by rememberSaveable { mutableStateOf(false) }
-    var useDualImport by sourceDraft.useDualImport
-    var isImportBusy by rememberSaveable { mutableStateOf(false) }
-    var busyText by rememberSaveable { mutableStateOf("") }
-    var importTab by rememberSaveable { mutableIntStateOf(0) }
-    var rawTextEditorExpanded by rememberSaveable { mutableStateOf(true) }
-    var answerTextEditorExpanded by rememberSaveable { mutableStateOf(true) }
-    var previewOnlyAnomaly by rememberSaveable { mutableStateOf(false) }
-    var showAiConfigPrompt by rememberSaveable { mutableStateOf(false) }
-    var rawFullEditorMode by rememberSaveable { mutableStateOf(false) }
-    var answerFullEditorMode by rememberSaveable { mutableStateOf(false) }
-    var aiReviewedQuestionIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    var aiAnalyzedQuestionIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    var aiAnalysisAppliedQuestionIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    var aiReviewSuggestions by remember { mutableStateOf<List<AiReviewSuggestion>>(emptyList()) }
-    var aiTaskSheetModeName by rememberSaveable { mutableStateOf<String?>(null) }
-    var aiTaskScopeName by rememberSaveable { mutableStateOf(AiImportScope.CURRENT_FILTER.name) }
-    var aiTaskTotalChoice by rememberSaveable { mutableIntStateOf(20) }
-    var aiTaskCustomTotal by rememberSaveable { mutableIntStateOf(20) }
-    var aiTaskRangeStart by rememberSaveable { mutableIntStateOf(1) }
-    var aiTaskRangeEnd by rememberSaveable { mutableIntStateOf(1) }
-    var aiTaskSkipProcessed by rememberSaveable { mutableStateOf(true) }
-    var showAiCustomTotalDialog by rememberSaveable { mutableStateOf(false) }
-    var showAiCustomRangeDialog by rememberSaveable { mutableStateOf(false) }
-    var aiCustomTotalInput by rememberSaveable { mutableStateOf("") }
-    var aiRangeStartInput by rememberSaveable { mutableStateOf("") }
-    var aiRangeEndInput by rememberSaveable { mutableStateOf("") }
-    var aiDialogError by rememberSaveable { mutableStateOf<String?>(null) }
-    var aiBatchState by remember { mutableStateOf<AiImportBatchState?>(null) }
-    var aiStopRequested by remember { mutableStateOf(false) }
-    var saveMode by rememberSaveable { mutableStateOf(ImportSaveMode.NEW_BANK.name) }
-    var newBankGroupName by rememberSaveable { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
-    var showNewBankGroupPicker by rememberSaveable { mutableStateOf(false) }
-    var newBankName by rememberSaveable { mutableStateOf("导入题库") }
-    var appendTargetBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    val ui = remember(sourceDraft) { ImportUiState(sourceDraft) }
+    val actions = remember { ImportActions() }
+    actions.context = context
+    actions.scope = importScope
+    actions.onImportSaved = onImportSaved
+    actions.onOpenPreference = onOpenPreference
+    actions.onOpenDocumentRecognition = onOpenDocumentRecognition
 
-    LaunchedEffect(selectedFileName) {
-        val defaultBankName = defaultImportBankName(selectedFileName)
-        if (newBankName.isBlank() || newBankName == "导入题库" || newBankName == "未选择文件") {
-            newBankName = defaultBankName
+    LaunchedEffect(ui.selectedFileName) {
+        val defaultBankName = defaultImportBankName(ui.selectedFileName)
+        if (ui.newBankName.isBlank() || ui.newBankName == "导入题库" || ui.newBankName == "未选择文件") {
+            ui.newBankName = defaultBankName
         }
     }
 
-    LaunchedEffect(aiBatchState?.status) {
+    LaunchedEffect(ui.aiBatchState?.status) {
         while (
-            aiBatchState?.status == AiImportBatchStatus.RUNNING ||
-            aiBatchState?.status == AiImportBatchStatus.STOPPING
+            ui.aiBatchState?.status == AiImportBatchStatus.RUNNING ||
+            ui.aiBatchState?.status == AiImportBatchStatus.STOPPING
         ) {
             delay(1_000)
-            aiBatchState = aiBatchState?.copy(
-                elapsedSeconds = (aiBatchState?.elapsedSeconds ?: 0) + 1
+            ui.aiBatchState = ui.aiBatchState?.copy(
+                elapsedSeconds = (ui.aiBatchState?.elapsedSeconds ?: 0) + 1
             )
         }
     }
 
     fun clearParsedResult(clearImages: Boolean = false) {
-        importedChapters = emptyList()
-        keepImportChapters = true
-        importResult = null
-        editableQuestions = emptyList()
-        reviewMode = false
-        reviewIndex = 0
-        reviewEditingIndex = null
-        reviewFilterName = ReviewFilter.ALL.name
-        previewOnlyAnomaly = false
-        aiReviewedQuestionIds = emptyList()
-        aiAnalyzedQuestionIds = emptyList()
-        aiAnalysisAppliedQuestionIds = emptyList()
-        aiReviewSuggestions = emptyList()
-        aiTaskSheetModeName = null
-        aiBatchState = null
-        aiStopRequested = false
-        if (clearImages) { importedImages = emptyList(); importedImageAssignments = emptyMap(); ocrImportActive = false }
+        ui.importedChapters = emptyList()
+        ui.keepImportChapters = true
+        ui.importResult = null
+        ui.editableQuestions = emptyList()
+        ui.reviewMode = false
+        ui.reviewIndex = 0
+        ui.reviewEditingIndex = null
+        ui.reviewFilterName = ReviewFilter.ALL.name
+        ui.previewOnlyAnomaly = false
+        ui.aiReviewedQuestionIds = emptyList()
+        ui.aiAnalyzedQuestionIds = emptyList()
+        ui.aiAnalysisAppliedQuestionIds = emptyList()
+        ui.aiReviewSuggestions = emptyList()
+        ui.aiTaskSheetModeName = null
+        ui.aiBatchState = null
+        ui.aiStopRequested = false
+        if (clearImages) { ui.importedImages = emptyList(); ui.importedImageAssignments = emptyMap(); ui.ocrImportActive = false }
     }
 
     LaunchedEffect(ocrImportDraft?.id) {
@@ -278,51 +233,51 @@ internal fun ImportScreen(
         sourceDraft.accept(draft)
         val isAnswer = draft.target == DocumentImportTarget.ANSWERS
         if (isAnswer) {
-            answerTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+            ui.answerTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
         } else {
-            rawTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+            ui.rawTextEditorExpanded = draft.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
         }
-        statusText = if (isAnswer) {
-            if (rawText.isBlank()) "已接收在线 OCR 答案，请再选择题目文件或识别题目 PDF。"
+        ui.statusText = if (isAnswer) {
+            if (ui.rawText.isBlank()) "已接收在线 OCR 答案，请再选择题目文件或识别题目 PDF。"
             else "已接收在线 OCR 答案，题目原文已保留，请核对后开始双文件解析。"
         } else if (draft.hasImageReferences) {
             "已接收在线 OCR 文本和 ${draft.images.size} 张图片，请核对后解析，并在沉浸核对中检查图片归属。"
         } else {
             "已接收在线 OCR 文本，请核对后开始解析。"
         }
-        isStatusWarn = draft.hasImageReferences
+        ui.isStatusWarn = draft.hasImageReferences
         onOcrImportDraftConsumed(draft.id)
     }
 
     fun applyParsedResult(result: ImportResult) {
-        val assigned = DocumentImageBinding.applyAssignments(result, importedImages, importedImageAssignments)
+        val assigned = DocumentImageBinding.applyAssignments(result, ui.importedImages, ui.importedImageAssignments)
         val resultWithExtraWarnings = assigned.copy(
             warnings = refreshImportWarningsForQuestions(assigned.warnings, assigned.questions)
         )
-        importResult = resultWithExtraWarnings
-        editableQuestions = resultWithExtraWarnings.questions
-        reviewIndex = 0
-        reviewEditingIndex = null
-        reviewFilterName = ReviewFilter.ALL.name
-        aiReviewedQuestionIds = emptyList()
-        aiAnalyzedQuestionIds = emptyList()
-        aiAnalysisAppliedQuestionIds = emptyList()
-        aiReviewSuggestions = emptyList()
-        aiTaskSheetModeName = null
-        aiBatchState = null
-        aiStopRequested = false
+        ui.importResult = resultWithExtraWarnings
+        ui.editableQuestions = resultWithExtraWarnings.questions
+        ui.reviewIndex = 0
+        ui.reviewEditingIndex = null
+        ui.reviewFilterName = ReviewFilter.ALL.name
+        ui.aiReviewedQuestionIds = emptyList()
+        ui.aiAnalyzedQuestionIds = emptyList()
+        ui.aiAnalysisAppliedQuestionIds = emptyList()
+        ui.aiReviewSuggestions = emptyList()
+        ui.aiTaskSheetModeName = null
+        ui.aiBatchState = null
+        ui.aiStopRequested = false
         val hardCount = resultWithExtraWarnings.warnings.count { it.level == WarningLevel.ERROR }
         val softCount = resultWithExtraWarnings.warnings.count { it.level == WarningLevel.WARNING }
-        statusText = "已完成${if (useDualImport) "双文件" else "原生"}解析：${resultWithExtraWarnings.questions.size} 题，硬错误 $hardCount 条，可确认提示 $softCount 条。"
-        isStatusWarn = hardCount > 0 || softCount > 0
+        ui.statusText = "已完成${if (ui.useDualImport) "双文件" else "原生"}解析：${resultWithExtraWarnings.questions.size} 题，硬错误 $hardCount 条，可确认提示 $softCount 条。"
+        ui.isStatusWarn = hardCount > 0 || softCount > 0
     }
 
     fun syncEditableQuestions(
         nextQuestions: List<Question>,
-        baseWarnings: List<ImportWarning> = importResult?.warnings.orEmpty()
+        baseWarnings: List<ImportWarning> = ui.importResult?.warnings.orEmpty()
     ) {
-        editableQuestions = nextQuestions
-        importResult = importResult?.copy(
+        ui.editableQuestions = nextQuestions
+        ui.importResult = ui.importResult?.copy(
             questions = nextQuestions,
             warnings = refreshImportWarningsForQuestions(baseWarnings, nextQuestions)
         )
@@ -330,9 +285,9 @@ internal fun ImportScreen(
 
     fun openAiTaskSheet(mode: AiImportTaskMode) {
         if (!QuizRepository.isAiConfigured()) {
-            showAiConfigPrompt = true
-            statusText = "${mode.displayName}：请先在个人偏好 → AI 设置中配置接口。"
-            isStatusWarn = true
+            ui.showAiConfigPrompt = true
+            ui.statusText = "${mode.displayName}：请先在个人偏好 → AI 设置中配置接口。"
+            ui.isStatusWarn = true
             return
         }
         val enabled = when (mode) {
@@ -340,23 +295,23 @@ internal fun ImportScreen(
             AiImportTaskMode.ANALYSIS -> QuizRepository.aiAnalysisEnabled
         }
         if (!enabled) {
-            statusText = "${mode.displayName}未启用，请先在个人偏好 → AI 设置中开启。"
-            isStatusWarn = true
+            ui.statusText = "${mode.displayName}未启用，请先在个人偏好 → AI 设置中开启。"
+            ui.isStatusWarn = true
             return
         }
-        if (editableQuestions.isEmpty()) {
-            statusText = "${mode.displayName}：当前没有可处理的题目。"
-            isStatusWarn = true
+        if (ui.editableQuestions.isEmpty()) {
+            ui.statusText = "${mode.displayName}：当前没有可处理的题目。"
+            ui.isStatusWarn = true
             return
         }
-        aiTaskSheetModeName = mode.name
-        aiTaskScopeName = AiImportScope.CURRENT_FILTER.name
-        aiTaskTotalChoice = if (mode == AiImportTaskMode.REVIEW) 20 else 10
-        aiTaskCustomTotal = aiTaskTotalChoice
-        aiTaskRangeStart = 1
-        aiTaskRangeEnd = editableQuestions.size.coerceAtLeast(1)
-        aiTaskSkipProcessed = true
-        aiDialogError = null
+        ui.aiTaskSheetModeName = mode.name
+        ui.aiTaskScopeName = AiImportScope.CURRENT_FILTER.name
+        ui.aiTaskTotalChoice = if (mode == AiImportTaskMode.REVIEW) 20 else 10
+        ui.aiTaskCustomTotal = ui.aiTaskTotalChoice
+        ui.aiTaskRangeStart = 1
+        ui.aiTaskRangeEnd = ui.editableQuestions.size.coerceAtLeast(1)
+        ui.aiTaskSkipProcessed = true
+        ui.aiDialogError = null
     }
 
     fun launchAiBatch(
@@ -365,7 +320,7 @@ internal fun ImportScreen(
         scopeLabel: String,
         previousState: AiImportBatchState? = null
     ) {
-        if (targetQuestions.isEmpty() || isImportBusy) return
+        if (targetQuestions.isEmpty() || ui.isImportBusy) return
         val batchSize = aiImportBatchSize(mode)
         val overallTotal = previousState?.total ?: targetQuestions.size
         val initialCompleted = previousState?.completed ?: 0
@@ -376,12 +331,12 @@ internal fun ImportScreen(
         val totalBatches = ((overallTotal + batchSize - 1) / batchSize).coerceAtLeast(1)
         val completedBatches = initialCompleted / batchSize
 
-        aiStopRequested = false
-        isImportBusy = true
-        busyText = "${mode.displayName}处理中……"
-        statusText = ""
-        isStatusWarn = false
-        aiBatchState = AiImportBatchState(
+        ui.aiStopRequested = false
+        ui.isImportBusy = true
+        ui.busyText = "${mode.displayName}处理中……"
+        ui.statusText = ""
+        ui.isStatusWarn = false
+        ui.aiBatchState = AiImportBatchState(
             mode = mode,
             scopeLabel = scopeLabel,
             status = AiImportBatchStatus.RUNNING,
@@ -398,12 +353,12 @@ internal fun ImportScreen(
         )
 
         importScope.launch {
-            var currentQuestions = editableQuestions
-            var currentWarnings = importResult?.warnings.orEmpty()
-            var currentReviewSuggestions = aiReviewSuggestions
-            var currentReviewedIds = aiReviewedQuestionIds
-            var currentAnalyzedIds = aiAnalyzedQuestionIds
-            var currentAppliedIds = aiAnalysisAppliedQuestionIds
+            var currentQuestions = ui.editableQuestions
+            var currentWarnings = ui.importResult?.warnings.orEmpty()
+            var currentReviewSuggestions = ui.aiReviewSuggestions
+            var currentReviewedIds = ui.aiReviewedQuestionIds
+            var currentAnalyzedIds = ui.aiAnalyzedQuestionIds
+            var currentAppliedIds = ui.aiAnalysisAppliedQuestionIds
             var completed = initialCompleted
             var generated = initialGenerated
             var missing = initialMissing
@@ -415,8 +370,8 @@ internal fun ImportScreen(
             targetQuestions.chunked(batchSize).forEachIndexed { localBatchIndex, batch ->
                 if (terminalStatus != AiImportBatchStatus.COMPLETED) return@forEachIndexed
                 val currentBatchNumber = (completedBatches + localBatchIndex + 1).coerceAtMost(totalBatches)
-                aiBatchState = aiBatchState?.copy(
-                    status = if (aiStopRequested) AiImportBatchStatus.STOPPING else AiImportBatchStatus.RUNNING,
+                ui.aiBatchState = ui.aiBatchState?.copy(
+                    status = if (ui.aiStopRequested) AiImportBatchStatus.STOPPING else AiImportBatchStatus.RUNNING,
                     currentBatch = currentBatchNumber,
                     pendingQuestionIds = pendingIds,
                     message = "本批正在处理 ${batch.size} 题。"
@@ -459,14 +414,14 @@ internal fun ImportScreen(
                                 processedQuestions = batch
                             )
                             currentReviewedIds = (currentReviewedIds + batch.map { it.id }).distinct()
-                            aiReviewSuggestions = currentReviewSuggestions
-                            aiReviewedQuestionIds = currentReviewedIds
-                            importResult = importResult?.copy(
+                            ui.aiReviewSuggestions = currentReviewSuggestions
+                            ui.aiReviewedQuestionIds = currentReviewedIds
+                            ui.importResult = ui.importResult?.copy(
                                 questions = currentQuestions,
                                 warnings = currentWarnings
                             )
                             generated += aiWarnings.size
-                            previewOnlyAnomaly = aiWarnings.isNotEmpty() || previewOnlyAnomaly
+                            ui.previewOnlyAnomaly = aiWarnings.isNotEmpty() || ui.previewOnlyAnomaly
                         }
                         is AiImportBatchResponse.Analysis -> {
                             val suggestions = response.suggestions
@@ -484,20 +439,20 @@ internal fun ImportScreen(
                             currentAnalyzedIds = (currentAnalyzedIds + batch.map { it.id }).distinct()
                             currentAppliedIds = (currentAppliedIds + appliedIds).distinct()
                             currentWarnings = refreshImportWarningsForQuestions(currentWarnings, currentQuestions)
-                            editableQuestions = currentQuestions
-                            importResult = importResult?.copy(
+                            ui.editableQuestions = currentQuestions
+                            ui.importResult = ui.importResult?.copy(
                                 questions = currentQuestions,
                                 warnings = currentWarnings
                             )
-                            aiAnalyzedQuestionIds = currentAnalyzedIds
-                            aiAnalysisAppliedQuestionIds = currentAppliedIds
+                            ui.aiAnalyzedQuestionIds = currentAnalyzedIds
+                            ui.aiAnalysisAppliedQuestionIds = currentAppliedIds
                             generated += appliedIds.size
                             missing += (batch.size - appliedIds.size).coerceAtLeast(0)
                         }
                     }
                     completed += batch.size
                     pendingIds = pendingIds.drop(batch.size)
-                    aiBatchState = aiBatchState?.copy(
+                    ui.aiBatchState = ui.aiBatchState?.copy(
                         completed = completed,
                         generated = generated,
                         missing = missing,
@@ -505,7 +460,7 @@ internal fun ImportScreen(
                         pendingQuestionIds = pendingIds,
                         message = "第 $currentBatchNumber/$totalBatches 批已完成。"
                     )
-                    if (aiStopRequested && pendingIds.isNotEmpty()) {
+                    if (ui.aiStopRequested && pendingIds.isNotEmpty()) {
                         terminalStatus = AiImportBatchStatus.STOPPED
                         terminalMessage = "已按要求停止后续批次，已完成结果全部保留。"
                     }
@@ -513,7 +468,7 @@ internal fun ImportScreen(
                     failedBatches += 1
                     terminalStatus = AiImportBatchStatus.FAILED
                     terminalMessage = error.message ?: "请检查接口配置"
-                    aiBatchState = aiBatchState?.copy(
+                    ui.aiBatchState = ui.aiBatchState?.copy(
                         failedBatches = failedBatches,
                         pendingQuestionIds = pendingIds,
                         message = "当前批次请求失败：$terminalMessage"
@@ -533,7 +488,7 @@ internal fun ImportScreen(
                 AiImportBatchStatus.FAILED -> "请求失败：${terminalMessage.ifBlank { "请检查接口配置" }}"
                 else -> terminalMessage
             }
-            aiBatchState = aiBatchState?.copy(
+            ui.aiBatchState = ui.aiBatchState?.copy(
                 status = finalStatus,
                 completed = completed,
                 generated = generated,
@@ -542,7 +497,7 @@ internal fun ImportScreen(
                 pendingQuestionIds = pendingIds,
                 message = finalMessage
             )
-            statusText = when (mode) {
+            ui.statusText = when (mode) {
                 AiImportTaskMode.REVIEW -> when (finalStatus) {
                     AiImportBatchStatus.COMPLETED -> "AI 核对完成：已处理 $completed 题，生成 $generated 条建议。"
                     AiImportBatchStatus.STOPPED -> "AI 核对已停止：已完成 $completed/$overallTotal 题，已完成结果全部保留。"
@@ -556,22 +511,22 @@ internal fun ImportScreen(
                     else -> ""
                 }
             }
-            isStatusWarn = finalStatus == AiImportBatchStatus.FAILED ||
+            ui.isStatusWarn = finalStatus == AiImportBatchStatus.FAILED ||
                 (mode == AiImportTaskMode.REVIEW && generated > 0)
-            isImportBusy = false
-            busyText = ""
-            aiStopRequested = false
+            ui.isImportBusy = false
+            ui.busyText = ""
+            ui.aiStopRequested = false
         }
     }
 
     fun continueAiBatch(state: AiImportBatchState) {
         val pendingQuestions = state.pendingQuestionIds.mapNotNull { id ->
-            editableQuestions.firstOrNull { it.id == id }
+            ui.editableQuestions.firstOrNull { it.id == id }
         }
         if (pendingQuestions.isEmpty()) {
-            statusText = "${state.mode.displayName}：没有可继续处理的题目。"
-            isStatusWarn = false
-            aiBatchState = state.copy(status = AiImportBatchStatus.COMPLETED, message = "没有剩余题目。")
+            ui.statusText = "${state.mode.displayName}：没有可继续处理的题目。"
+            ui.isStatusWarn = false
+            ui.aiBatchState = state.copy(status = AiImportBatchStatus.COMPLETED, message = "没有剩余题目。")
             return
         }
         launchAiBatch(
@@ -582,132 +537,132 @@ internal fun ImportScreen(
         )
     }
 
-    if (rawFullEditorMode) {
-        BackHandler { rawFullEditorMode = false }
+    if (ui.rawFullEditorMode) {
+        BackHandler { ui.rawFullEditorMode = false }
         FullImportTextEditorScreen(
-            title = if (useDualImport) "编辑题目文本" else "编辑原始文本",
-            value = rawText,
+            title = if (ui.useDualImport) "编辑题目文本" else "编辑原始文本",
+            value = ui.rawText,
             placeholder = "把标准题库文本粘贴到这里，或通过文件导入后在这里调整。",
             onValueChange = {
-                rawText = it
-                if (importResult != null || editableQuestions.isNotEmpty() || reviewMode || importedImages.isNotEmpty()) {
+                ui.rawText = it
+                if (ui.importResult != null || ui.editableQuestions.isNotEmpty() || ui.reviewMode || ui.importedImages.isNotEmpty()) {
                     clearParsedResult(clearImages = true)
                 }
             },
-            onBack = { rawFullEditorMode = false }
+            onBack = { ui.rawFullEditorMode = false }
         )
         return
     }
 
-    if (answerFullEditorMode) {
-        BackHandler { answerFullEditorMode = false }
+    if (ui.answerFullEditorMode) {
+        BackHandler { ui.answerFullEditorMode = false }
         FullImportTextEditorScreen(
             title = "编辑答案文本",
-            value = answerText,
+            value = ui.answerText,
             placeholder = "粘贴答案文本，或通过上方按钮选择答案文件。",
             onValueChange = {
-                answerText = it
-                if (importResult != null || editableQuestions.isNotEmpty() || reviewMode) {
+                ui.answerText = it
+                if (ui.importResult != null || ui.editableQuestions.isNotEmpty() || ui.reviewMode) {
                     clearParsedResult()
                 }
             },
-            onBack = { answerFullEditorMode = false }
+            onBack = { ui.answerFullEditorMode = false }
         )
         return
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || isImportBusy) return@rememberLauncherForActivityResult
-        selectedFileName = queryFileName(context, uri)
-        val fileSizeCheck = checkImportFileSize(context, uri, selectedFileName)
+        if (uri == null || ui.isImportBusy) return@rememberLauncherForActivityResult
+        ui.selectedFileName = queryFileName(context, uri)
+        val fileSizeCheck = checkImportFileSize(context, uri, ui.selectedFileName)
         if (fileSizeCheck.blockMessage != null) {
-            statusText = fileSizeCheck.blockMessage
-            isStatusWarn = true
+            ui.statusText = fileSizeCheck.blockMessage
+            ui.isStatusWarn = true
             return@rememberLauncherForActivityResult
         }
-        isImportBusy = true
-        busyText = "正在读取题库文件……"
-        statusText = fileSizeCheck.warnMessage ?: "正在读取：$selectedFileName"
-        isStatusWarn = fileSizeCheck.warnMessage != null
+        ui.isImportBusy = true
+        ui.busyText = "正在读取题库文件……"
+        ui.statusText = fileSizeCheck.warnMessage ?: "正在读取：${ui.selectedFileName}"
+        ui.isStatusWarn = fileSizeCheck.warnMessage != null
         clearParsedResult(clearImages = true)
         importScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    readImportedContent(context, uri, selectedFileName)
+                    readImportedContent(context, uri, ui.selectedFileName)
                 }
             }
-            isImportBusy = false
+            ui.isImportBusy = false
             when (val decodeResult = result.getOrElse {
                 QuestionImportAssetExtractor.DecodeResult.Failure("文件无法读取，可能已损坏或没有访问权限。")
             }) {
                 is QuestionImportAssetExtractor.DecodeResult.Success -> {
                     val content = decodeResult.content
                     if (content.text.isBlank()) {
-                        statusText = "已读取文件，但没有发现可用文本内容。请确认文档不是空白、扫描图片或旧版 xls。"
-                        isStatusWarn = true
+                        ui.statusText = "已读取文件，但没有发现可用文本内容。请确认文档不是空白、扫描图片或旧版 xls。"
+                        ui.isStatusWarn = true
                     } else {
-                        rawText = content.text
-                        importedImages = content.images
-                        rawTextEditorExpanded = content.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
-                        statusText = if (content.images.isNotEmpty()) {
-                            "已读取：$selectedFileName，含 ${content.images.size} 张图片。"
+                        ui.rawText = content.text
+                        ui.importedImages = content.images
+                        ui.rawTextEditorExpanded = content.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+                        ui.statusText = if (content.images.isNotEmpty()) {
+                            "已读取：${ui.selectedFileName}，含 ${content.images.size} 张图片。"
                         } else {
-                            "已读取：$selectedFileName。"
+                            "已读取：${ui.selectedFileName}。"
                         }
                         if (content.warnings.isNotEmpty()) {
-                            statusText += " ${content.warnings.take(3).joinToString("；")}" +
+                            ui.statusText += " ${content.warnings.take(3).joinToString("；")}" +
                                 if (content.warnings.size > 3) "；另有 ${content.warnings.size - 3} 条图片提示" else ""
                         }
-                        isStatusWarn = content.warnings.isNotEmpty()
+                        ui.isStatusWarn = content.warnings.isNotEmpty()
                     }
                 }
                 is QuestionImportAssetExtractor.DecodeResult.Failure -> {
-                    statusText = decodeResult.userMessage
-                    isStatusWarn = true
+                    ui.statusText = decodeResult.userMessage
+                    ui.isStatusWarn = true
                 }
             }
         }
     }
 
     val answerFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null || isImportBusy) return@rememberLauncherForActivityResult
-        selectedAnswerFileName = queryFileName(context, uri)
-        val fileSizeCheck = checkImportFileSize(context, uri, selectedAnswerFileName)
+        if (uri == null || ui.isImportBusy) return@rememberLauncherForActivityResult
+        ui.selectedAnswerFileName = queryFileName(context, uri)
+        val fileSizeCheck = checkImportFileSize(context, uri, ui.selectedAnswerFileName)
         if (fileSizeCheck.blockMessage != null) {
-            statusText = fileSizeCheck.blockMessage
-            isStatusWarn = true
+            ui.statusText = fileSizeCheck.blockMessage
+            ui.isStatusWarn = true
             return@rememberLauncherForActivityResult
         }
-        isImportBusy = true
-        busyText = "正在读取答案文件……"
-        statusText = fileSizeCheck.warnMessage ?: "正在读取答案文件：$selectedAnswerFileName"
-        isStatusWarn = fileSizeCheck.warnMessage != null
+        ui.isImportBusy = true
+        ui.busyText = "正在读取答案文件……"
+        ui.statusText = fileSizeCheck.warnMessage ?: "正在读取答案文件：${ui.selectedAnswerFileName}"
+        ui.isStatusWarn = fileSizeCheck.warnMessage != null
         importScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    readImportedText(context, uri, selectedAnswerFileName)
+                    readImportedText(context, uri, ui.selectedAnswerFileName)
                 }
             }
-            isImportBusy = false
+            ui.isImportBusy = false
             when (val decodeResult = result.getOrElse {
                 TextImportDecoder.DecodeResult.Failure("答案文件无法读取，可能已损坏或没有访问权限。")
             }) {
                 is TextImportDecoder.DecodeResult.Success -> {
                     val text = decodeResult.text
                     if (text.isBlank()) {
-                        statusText = "已读取答案文件，但没有发现可用文本内容。请确认文件不是空白、扫描图片或旧版 xls。"
-                        isStatusWarn = true
+                        ui.statusText = "已读取答案文件，但没有发现可用文本内容。请确认文件不是空白、扫描图片或旧版 xls。"
+                        ui.isStatusWarn = true
                     } else {
-                        answerText = text
-                        answerTextEditorExpanded = text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+                        ui.answerText = text
+                        ui.answerTextEditorExpanded = text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
                         clearParsedResult()
-                        statusText = "已读取答案文件：$selectedAnswerFileName。"
-                        isStatusWarn = false
+                        ui.statusText = "已读取答案文件：${ui.selectedAnswerFileName}。"
+                        ui.isStatusWarn = false
                     }
                 }
                 is TextImportDecoder.DecodeResult.Failure -> {
-                    statusText = decodeResult.userMessage
-                    isStatusWarn = true
+                    ui.statusText = decodeResult.userMessage
+                    ui.isStatusWarn = true
                 }
             }
         }
@@ -720,10 +675,10 @@ internal fun ImportScreen(
     val ankiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val displayName = queryFileName(context, uri)
-        isImportBusy = true
-        busyText = "正在解析 Anki 卡组……"
-        statusText = "正在解析 Anki 卡组：$displayName"
-        isStatusWarn = false
+        ui.isImportBusy = true
+        ui.busyText = "正在解析 Anki 卡组……"
+        ui.statusText = "正在解析 Anki 卡组：$displayName"
+        ui.isStatusWarn = false
         importScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
@@ -735,99 +690,48 @@ internal fun ImportScreen(
                     target to AnkiImporter.preview(context, target, mediaDir)
                 }
             }
-            isImportBusy = false
+            ui.isImportBusy = false
             outcome.onSuccess { (file, preview) ->
-                ankiPickedFile = file
-                ankiPreview = preview
-                statusText = buildString {
+                ui.ankiPickedFile = file
+                ui.ankiPreview = preview
+                ui.statusText = buildString {
                     append("Anki 卡组「${preview.deckName}」：${preview.questionCount} 题")
                     if (preview.mediaCount > 0) append("、${preview.mediaCount} 个媒体文件")
                     if (preview.skippedNotes > 0) append("，${preview.skippedNotes} 条笔记因空字段被跳过")
                 }
-                isStatusWarn = preview.skippedNotes > 0
+                ui.isStatusWarn = preview.skippedNotes > 0
             }
             outcome.onFailure {
-                statusText = "Anki 卡组解析失败：${it.message ?: "文件可能已损坏"}"
-                isStatusWarn = true
+                ui.statusText = "Anki 卡组解析失败：${it.message ?: "文件可能已损坏"}"
+                ui.isStatusWarn = true
             }
         }
     }
 
-    ankiPreview?.let { preview ->
-        AlertDialog(
-            onDismissRequest = { ankiPreview = null },
-            title = { Text("导入 Anki 卡组") },
-            text = {
-                Column {
-                    Text("卡组：${preview.deckName}")
-                    Text("题目：${preview.questionCount} 题")
-                    Text("媒体：${preview.mediaCount} 个")
-                    if (preview.fieldNames.size > 1) {
-                        Text("字段映射：第 1 个字段 → 题干，其余字段 → 解析")
-                    }
-                    if (preview.skippedNotes > 0) {
-                        Text("有 ${preview.skippedNotes} 条笔记字段为空，将被跳过。")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = preview.questionCount > 0 && !isImportBusy,
-                    onClick = {
-                        val source = ankiPickedFile
-                        ankiPreview = null
-                        if (source == null) return@TextButton
-                        isImportBusy = true
-                        busyText = "正在写入 Anki 卡组……"
-                        importScope.launch {
-                            val outcome = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    AnkiImporter.importIntoBank(
-                                        context,
-                                        source,
-                                        File(context.filesDir, "anki_media").apply { mkdirs() }
-                                    )
-                                }
-                            }
-                            isImportBusy = false
-                            outcome.onSuccess {
-                                statusText = "已导入「${it.deckName}」：${it.questionCount} 题。"
-                                isStatusWarn = false
-                            }
-                            outcome.onFailure {
-                                statusText = "写入失败：${it.message ?: "未知错误"}"
-                                isStatusWarn = true
-                            }
-                        }
-                    }
-                ) { Text("确认导入") }
-            },
-            dismissButton = {
-                TextButton(onClick = { ankiPreview = null }) { Text("取消") }
-            }
-        )
-    }
+    actions.pickBankFile = { filePicker.launch(arrayOf("*/*")) }
+    actions.pickAnswerFile = { answerFilePicker.launch(arrayOf("*/*")) }
+    actions.pickAnki = { ankiPicker.launch(arrayOf("*/*")) }
 
     fun startParse() {
-        if (isImportBusy) return
-        if (rawText.isBlank() || (useDualImport && answerText.isBlank())) {
-            statusText = if (useDualImport) {
+        if (ui.isImportBusy) return
+        if (ui.rawText.isBlank() || (ui.useDualImport && ui.answerText.isBlank())) {
+            ui.statusText = if (ui.useDualImport) {
                 "请同时提供题目文本和答案文本，再开始双文件解析。"
             } else {
                 "请先提供题库文本，再开始原生解析。"
             }
-            isStatusWarn = true
+            ui.isStatusWarn = true
             return
         }
 
-        val rawSnapshot = rawText
-        val answerSnapshot = answerText
-        val imagesSnapshot = importedImages
-        val dualSnapshot = useDualImport
-        isImportBusy = true
-        busyText = if (dualSnapshot) "正在合并题目和答案……" else "正在解析题库文本……"
-        statusText = busyText
-        isStatusWarn = false
+        val rawSnapshot = ui.rawText
+        val answerSnapshot = ui.answerText
+        val imagesSnapshot = ui.importedImages
+        val dualSnapshot = ui.useDualImport
+        ui.isImportBusy = true
+        ui.busyText = if (dualSnapshot) "正在合并题目和答案……" else "正在解析题库文本……"
+        ui.statusText = ui.busyText
+        ui.isStatusWarn = false
         clearParsedResult()
         importScope.launch {
             val result = runCatching {
@@ -863,220 +767,77 @@ internal fun ImportScreen(
                     finalResult to jsonPreview
                 }
             }
-            isImportBusy = false
+            ui.isImportBusy = false
             result.onSuccess { (finalResult, jsonPreview) ->
                 val jsonBank = jsonPreview?.banks?.singleOrNull()
                 if (jsonBank != null) {
-                    newBankName = jsonBank.name.ifBlank { defaultImportBankName(selectedFileName) }
-            newBankGroupName = jsonBank.groupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
-                    importedChapters = jsonBank.chapters
+                    ui.newBankName = jsonBank.name.ifBlank { defaultImportBankName(ui.selectedFileName) }
+            ui.newBankGroupName = jsonBank.groupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
+                    ui.importedChapters = jsonBank.chapters
                 }
                 applyParsedResult(finalResult)
                 if (jsonPreview != null && jsonBank != null) {
-                    statusText = jsonPreview.message
-                    isStatusWarn = false
+                    ui.statusText = jsonPreview.message
+                    ui.isStatusWarn = false
                 }
             }.onFailure { error ->
-                statusText = "解析失败：${error.message ?: "请检查题库文件格式"}"
-                isStatusWarn = true
+                ui.statusText = "解析失败：${error.message ?: "请检查题库文件格式"}"
+                ui.isStatusWarn = true
             }
         }
     }
 
     fun deleteReviewQuestionAt(index: Int) {
-        val deletedQuestionId = editableQuestions.getOrNull(index)?.id
-        val nextQuestions = editableQuestions.filterIndexed { currentIndex, _ -> currentIndex != index }
-        val baseWarnings = importResult?.warnings.orEmpty().filterNot { warning ->
+        val deletedQuestionId = ui.editableQuestions.getOrNull(index)?.id
+        val nextQuestions = ui.editableQuestions.filterIndexed { currentIndex, _ -> currentIndex != index }
+        val baseWarnings = ui.importResult?.warnings.orEmpty().filterNot { warning ->
             deletedQuestionId != null && (importWarningQuestionId(warning) ?: aiWarningQuestionId(warning)) == deletedQuestionId
         }
         syncEditableQuestions(nextQuestions, baseWarnings)
         if (deletedQuestionId != null) {
-            aiReviewSuggestions = aiReviewSuggestions.filterNot { it.questionId == deletedQuestionId }
-            aiReviewedQuestionIds = aiReviewedQuestionIds.filterNot { it == deletedQuestionId }
-            aiAnalyzedQuestionIds = aiAnalyzedQuestionIds.filterNot { it == deletedQuestionId }
-            aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds.filterNot { it == deletedQuestionId }
+            ui.aiReviewSuggestions = ui.aiReviewSuggestions.filterNot { it.questionId == deletedQuestionId }
+            ui.aiReviewedQuestionIds = ui.aiReviewedQuestionIds.filterNot { it == deletedQuestionId }
+            ui.aiAnalyzedQuestionIds = ui.aiAnalyzedQuestionIds.filterNot { it == deletedQuestionId }
+            ui.aiAnalysisAppliedQuestionIds = ui.aiAnalysisAppliedQuestionIds.filterNot { it == deletedQuestionId }
         }
-        reviewEditingIndex = null
-        reviewEditFromFilterList = false
-        reviewIndex = index.coerceAtMost((nextQuestions.size - 1).coerceAtLeast(0))
+        ui.reviewEditingIndex = null
+        ui.reviewEditFromFilterList = false
+        ui.reviewIndex = index.coerceAtMost((nextQuestions.size - 1).coerceAtLeast(0))
         firstMatchingQuestionIndex(
             questions = nextQuestions,
-            warnings = importResult?.warnings.orEmpty(),
-            aiSuggestions = aiReviewSuggestions,
-            aiReviewedQuestionIds = aiReviewedQuestionIds,
-            aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-            aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-            filter = reviewFilterFromName(reviewFilterName)
-        )?.let { reviewIndex = it }
-        statusText = "已从核对列表中移除 1 题。保存题库时会使用当前核对后的题目。"
-        isStatusWarn = false
+            warnings = ui.importResult?.warnings.orEmpty(),
+            aiSuggestions = ui.aiReviewSuggestions,
+            aiReviewedQuestionIds = ui.aiReviewedQuestionIds,
+            aiAnalyzedQuestionIds = ui.aiAnalyzedQuestionIds,
+            aiAnalysisAppliedQuestionIds = ui.aiAnalysisAppliedQuestionIds,
+            filter = reviewFilterFromName(ui.reviewFilterName)
+        )?.let { ui.reviewIndex = it }
+        ui.statusText = "已从核对列表中移除 1 题。保存题库时会使用当前核对后的题目。"
+        ui.isStatusWarn = false
     }
 
-    val editingReviewIndex = reviewEditingIndex
-    if (reviewMode && importResult != null && editingReviewIndex != null && editableQuestions.isNotEmpty()) {
-        BackHandler {
-            reviewEditingIndex = null
-            if (reviewEditFromFilterList) {
-                reviewFilterListFocusTick += 1
-            }
-            reviewEditFromFilterList = false
-        }
-        val safeEditingIndex = editingReviewIndex.coerceIn(0, editableQuestions.lastIndex)
-        val editingQuestion = editableQuestions[safeEditingIndex]
-        ReviewQuestionEditScreen(
-            question = editingQuestion,
-            questionIndex = safeEditingIndex,
-            totalCount = editableQuestions.size,
-            questionWarnings = warningsForQuestion(editingQuestion, importResult?.warnings.orEmpty()),
-            questionAiSuggestions = aiReviewSuggestions.filter { it.questionId == editingQuestion.id && isActionableAiSuggestion(it) },
-            aiReviewedQuestionIds = aiReviewedQuestionIds,
-            aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-            aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-            onQuestionChange = { question ->
-                syncEditableQuestions(
-                    editableQuestions.mapIndexed { currentIndex, item ->
-                        if (currentIndex == safeEditingIndex) question else item
-                    }
-                )
-            },
-            onApplyAiSuggestion = { suggestion ->
-                val currentQuestion = editableQuestions.getOrNull(safeEditingIndex)
-                if (currentQuestion != null && canApplyAiSuggestion(suggestion)) {
-                    val nextQuestion = applyAiReviewSuggestion(currentQuestion, suggestion)
-                    val nextQuestions = editableQuestions.mapIndexed { currentIndex, item ->
-                        if (currentIndex == safeEditingIndex) nextQuestion else item
-                    }
-                    val baseWarnings = importResult?.warnings.orEmpty().filterNot { warning ->
-                        isAiImportWarning(warning) && aiWarningBelongsToQuestion(warning, currentQuestion)
-                    }
-                    syncEditableQuestions(nextQuestions, baseWarnings)
-                    aiReviewSuggestions = aiReviewSuggestions.filterNot { it.questionId == suggestion.questionId }
-                    statusText = "已采纳 1 条 AI 核对建议，保存题库前仍可继续人工调整。"
-                    isStatusWarn = false
-                }
-            },
-            onDeleteQuestion = { deleteReviewQuestionAt(safeEditingIndex) },
-            onBack = {
-                reviewEditingIndex = null
-                if (reviewEditFromFilterList) {
-                    reviewFilterListFocusTick += 1
-                }
-                reviewEditFromFilterList = false
-            }
-        )
-        return
+    actions.clearParsedResult = { clearImages -> clearParsedResult(clearImages) }
+    actions.applyParsedResult = { applyParsedResult(it) }
+    actions.syncEditableQuestions = { questions -> syncEditableQuestions(questions) }
+    actions.syncEditableQuestionsWithWarnings = { questions, warnings ->
+        syncEditableQuestions(questions, warnings)
     }
-
-    if (reviewMode && importResult != null) {
-        BackHandler {
-            reviewEditingIndex = null
-            reviewMode = false
-        }
-        val warnings = importResult?.warnings.orEmpty()
-        val reviewFilter = reviewFilterFromName(reviewFilterName)
-        NativeQuestionReviewScreen(
-            questions = editableQuestions,
-            warnings = warnings,
-            aiSuggestions = aiReviewSuggestions,
-            aiReviewedQuestionIds = aiReviewedQuestionIds,
-            aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-            aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-            filter = reviewFilter,
-            currentIndex = reviewIndex.coerceIn(0, (editableQuestions.size - 1).coerceAtLeast(0)),
-            focusFilterListTick = reviewFilterListFocusTick,
-            onFilterChange = { filter ->
-                reviewFilterName = filter.name
-                firstMatchingQuestionIndex(
-                    questions = editableQuestions,
-                    warnings = warnings,
-                    aiSuggestions = aiReviewSuggestions,
-                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-                    filter = filter
-                )?.let { reviewIndex = it }
-            },
-            onIndexChange = { index ->
-                if (editableQuestions.isNotEmpty()) {
-                    reviewIndex = index.coerceIn(0, editableQuestions.lastIndex)
-                }
-            },
-            onQuestionChange = { index, question ->
-                syncEditableQuestions(
-                    editableQuestions.mapIndexed { currentIndex, item ->
-                        if (currentIndex == index) question else item
-                    }
-                )
-            },
-            onApplyAiSuggestion = { index, suggestion ->
-                val currentQuestion = editableQuestions.getOrNull(index)
-                if (currentQuestion != null && canApplyAiSuggestion(suggestion)) {
-                    val nextQuestion = applyAiReviewSuggestion(currentQuestion, suggestion)
-                    val nextQuestions = editableQuestions.mapIndexed { currentIndex, item ->
-                        if (currentIndex == index) nextQuestion else item
-                    }
-                    val baseWarnings = importResult?.warnings.orEmpty().filterNot { warning ->
-                        isAiImportWarning(warning) && aiWarningBelongsToQuestion(warning, currentQuestion)
-                    }
-                    syncEditableQuestions(nextQuestions, baseWarnings)
-                    aiReviewSuggestions = aiReviewSuggestions.filterNot { it.questionId == suggestion.questionId }
-                    statusText = "已采纳 1 条 AI 核对建议，保存题库前仍可继续人工调整。"
-                    isStatusWarn = false
-                }
-            },
-            onDeleteQuestion = { index -> deleteReviewQuestionAt(index) },
-            onEditQuestion = { index, focusFilterListOnBack ->
-                if (editableQuestions.isNotEmpty()) {
-                    reviewIndex = index.coerceIn(0, editableQuestions.lastIndex)
-                    reviewEditingIndex = index.coerceIn(0, editableQuestions.lastIndex)
-                    reviewEditFromFilterList = focusFilterListOnBack
-                }
-            },
-            onBack = {
-                reviewEditingIndex = null
-                reviewMode = false
-            }
-        )
-        return
+    actions.openAiTaskSheet = { openAiTaskSheet(it) }
+    actions.launchAiBatch = { mode, targetQuestions, scopeLabel, previousState ->
+        launchAiBatch(mode, targetQuestions, scopeLabel, previousState)
     }
+    actions.continueAiBatch = { continueAiBatch(it) }
+    actions.startParse = { startParse() }
+    actions.deleteReviewQuestionAt = { deleteReviewQuestionAt(it) }
 
-    val shouldPickAnswerFile = useDualImport && selectedFileName != "未选择文件"
+    if (ReviewEditOverlay(ui, actions)) return
+    if (ReviewListOverlay(ui, actions)) return
+
     val importScrollState = rememberScrollState()
-    var importViewportHeightPx by remember { mutableIntStateOf(0) }
-    var importTopContentHeightPx by remember { mutableIntStateOf(0) }
-    var importEditorHeaderHeightPx by remember { mutableIntStateOf(0) }
-    val importLayoutDensity = LocalDensity.current
-    val isAiBatchActive = aiBatchState?.status == AiImportBatchStatus.RUNNING ||
-        aiBatchState?.status == AiImportBatchStatus.STOPPING
-    val useAdaptiveInitialEditorHeight = !isImportBusy &&
-        !useDualImport &&
-        importResult == null &&
-        rawText.isBlank() &&
-        selectedFileName == "未选择文件"
-    val adaptiveInitialEditorHeight = if (
-        useAdaptiveInitialEditorHeight &&
-        importViewportHeightPx > 0 &&
-        importTopContentHeightPx > 0 &&
-        importEditorHeaderHeightPx > 0
-    ) {
-        with(importLayoutDensity) {
-            (importViewportHeightPx - importTopContentHeightPx - importEditorHeaderHeightPx).toDp()
-                .minus(ShirohaSpacing.Sm)
-                .minus(ShirohaSpacing.Xxl)
-                .minus(ShirohaSpacing.Lg)
-                .minus(ShirohaSpacing.Xl)
-                .minus(ShirohaSpacing.Xl)
-                .minus(12.dp)
-                .coerceAtLeast(104.dp)
-        }
-    } else {
-        104.dp
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { importViewportHeightPx = it.height }
+            .onSizeChanged { ui.importViewportHeightPx = it.height }
             .verticalScroll(importScrollState)
             .padding(
                 start = ShirohaSpacing.Xl,
@@ -1086,923 +847,18 @@ internal fun ImportScreen(
             ),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { importTopContentHeightPx = it.height },
-            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-        ) {
-            ShirohaHeader(
-                kicker = "Import",
-                title = "导入题库",
-                subtitle = ""
-            )
-
-            Text(
-                text = "1 导入文件　·　2 核对结果　·　3 创建题库",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Column(modifier = Modifier.fillMaxWidth()) {
-            TabRow(
-                selectedTabIndex = importTab,
-                containerColor = Color.Transparent,
-                contentColor = MaterialTheme.colorScheme.primary,
-                divider = {}
-            ) {
-                Tab(
-                    selected = importTab == 0,
-                    onClick = { if (!isImportBusy) importTab = 0 },
-                    text = { Text("文件导入") }
-                )
-                Tab(
-                    selected = importTab == 1,
-                    onClick = { if (!isImportBusy) importTab = 1 },
-                    text = { Text("粘贴导入") }
-                )
-            }
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-            )
-            if (importTab == 0) {
-                Spacer(Modifier.height(14.dp))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            if (!isImportBusy) {
-                                if (shouldPickAnswerFile) {
-                                    answerFilePicker.launch(arrayOf("*/*"))
-                                } else {
-                                    filePicker.launch(arrayOf("*/*"))
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        enabled = !isImportBusy
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (shouldPickAnswerFile) "选择答案文件" else "选择题库文件",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Text(
-                        text = "支持 docx / txt / json / xlsx / csv",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (useDualImport) {
-                            "当前题库文件：$selectedFileName\n当前答案文件：$selectedAnswerFileName"
-                        } else {
-                            "当前文件：$selectedFileName"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = false,
-                            enabled = !isImportBusy,
-                            onClick = { ankiPicker.launch(arrayOf("*/*")) },
-                            label = { Text("导入 Anki 卡组") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-                        FilterChip(
-                            selected = false,
-                            enabled = !isImportBusy,
-                            onClick = onOpenDocumentRecognition,
-                            label = { Text("在线解析 PDF") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.DocumentScanner,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-                        FilterChip(
-                            selected = !useDualImport,
-                            enabled = !isImportBusy,
-                            onClick = {
-                                useDualImport = false
-                                clearParsedResult()
-                                statusText = "已切换到标准导入。"
-                                isStatusWarn = false
-                            },
-                            label = { Text("标准导入") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Description,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-                        FilterChip(
-                            selected = useDualImport,
-                            enabled = !isImportBusy,
-                            onClick = {
-                                useDualImport = true
-                                clearParsedResult()
-                                statusText = "已切换到双文件导入。先选择题库文件，再选择答案文件。"
-                                isStatusWarn = false
-                            },
-                            label = { Text("双文件导入") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        )
-                    }
-                }
-            } else {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = if (useDualImport) {
-                        "在下方“题目文本”中粘贴题库内容，答案文本可单独粘贴。"
-                    } else {
-                        "在下方文本框粘贴题库文本，支持标准题库格式。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-            val generalStatusText = statusText.takeIf { it.isNotBlank() && !shouldShowAiStatusInImport(it) }
-            if (generalStatusText != null && (isStatusWarn || !isImportBusy)) {
-                NoticeCard(generalStatusText, warning = isStatusWarn)
-            }
-        }
-
-        if (isImportBusy) {
-            val activeBatchState = aiBatchState
-            if (isAiBatchActive && activeBatchState != null) {
-                AiImportBatchProgressCard(
-                    state = activeBatchState,
-                    onStop = {
-                        aiStopRequested = true
-                        aiBatchState = aiBatchState?.copy(
-                            status = AiImportBatchStatus.STOPPING,
-                            message = "当前批次完成后停止，不再发送下一批。"
-                        )
-                    },
-                    onContinue = {}
-                )
-            } else {
-                LoadingIllustration(
-                    text = busyText.ifBlank { "正在处理导入任务……" },
-                    imageRes = R.drawable.illus_loading_state_webp
-                )
-            }
+        ImportHeader(ui, actions)
+        if (ui.isImportBusy) {
+            ImportBusySection(ui)
         } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val hasRawText = rawText.isNotBlank()
-                val hasSelectedFile = selectedFileName != "未选择文件"
-                val rawTextTitle = when {
-                    useDualImport -> "题目文本"
-                    hasRawText || hasSelectedFile -> "原始文本"
-                    else -> "题库文本"
-                }
-                val rawTextHint = when {
-                    useDualImport -> "题库文件内容，可在解析前核对调整。"
-                    hasRawText || hasSelectedFile -> "可在解析前核对或调整导入文本。"
-                    else -> "粘贴题库文本后解析。"
-                }
-                val rawTextActionButtonWidth = 128.dp
-                val rawTextActionButtonHeight = ShirohaDimens.ActionButtonMinHeight
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSizeChanged { importEditorHeaderHeightPx = it.height },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = rawTextTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = rawTextHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
-                        text = "开始解析",
-                        primary = true,
-                        modifier = Modifier
-                            .width(rawTextActionButtonWidth)
-                            .height(rawTextActionButtonHeight),
-                        fillWidthContent = true,
-                        onClick = { startParse() }
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                if (!rawTextEditorExpanded && rawText.length > LARGE_TEXT_PREVIEW_THRESHOLD) {
-                    LargeImportTextPreview(
-                        text = rawText,
-                        label = "题目文本较长，已收起全文编辑以减少卡顿。",
-                        showEditButton = false,
-                        onEditFullText = { rawFullEditorMode = true }
-                    )
-                } else {
-                    TextField(
-                        value = rawText,
-                        onValueChange = {
-                            rawText = it
-                            rawTextEditorExpanded = it.length <= LARGE_TEXT_PREVIEW_THRESHOLD
-                            if (importResult != null || editableQuestions.isNotEmpty() || reviewMode || importedImages.isNotEmpty()) {
-                                clearParsedResult(clearImages = true)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(
-                                when {
-                                    useDualImport -> 160.dp
-                                    hasRawText || hasSelectedFile -> 190.dp
-                                    else -> adaptiveInitialEditorHeight
-                                }
-                            ),
-                        enabled = true,
-                        minLines = when {
-                            useDualImport -> 7
-                            hasRawText || hasSelectedFile -> 9
-                            else -> 4
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        colors = flatEditorColors(),
-                        placeholder = { Text("把标准题库文本粘贴到这里，或通过上方选择文件导入。") }
-                    )
-                }
-                if (hasRawText) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.Edit,
-                            text = "编辑全文",
-                            primary = false,
-                            modifier = Modifier
-                                .width(rawTextActionButtonWidth)
-                                .height(rawTextActionButtonHeight),
-                            fillWidthContent = true,
-                            onClick = { rawFullEditorMode = true }
-                        )
-                    }
-                }
-
-                if (useDualImport) {
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "答案文本",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    if (!answerTextEditorExpanded && answerText.length > LARGE_TEXT_PREVIEW_THRESHOLD) {
-                        LargeImportTextPreview(
-                            text = answerText,
-                            label = "答案文本较长，已收起全文编辑以减少卡顿。",
-                            onEditFullText = { answerFullEditorMode = true }
-                        )
-                    } else {
-                        TextField(
-                            value = answerText,
-                            onValueChange = {
-                                answerText = it
-                                answerTextEditorExpanded = it.length <= LARGE_TEXT_PREVIEW_THRESHOLD
-                                if (importResult != null || editableQuestions.isNotEmpty() || reviewMode) {
-                                    clearParsedResult()
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                            enabled = true,
-                            minLines = 7,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = flatEditorColors(),
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            placeholder = { Text("粘贴答案文本，或通过上方按钮选择答案文件。") }
-                        )
-                    }
-                }
+            ImportTextSection(ui, actions)
+            if (ui.importResult != null) {
+                ImportReviewSummary(ui)
+                ReviewPanel(ui, actions)
+                ImportActionsSection(ui, actions)
+                ImportPreviewSection(ui)
             }
-
-            importResult?.let { result ->
-                val displayResult = result.copy(questions = editableQuestions)
-                NativeImportSummary(
-                    result = displayResult,
-                    aiSuggestions = aiReviewSuggestions,
-                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
-                )
-                val recognizedChapters = remember(importedChapters, editableQuestions) {
-                    importedChapters.size + editableQuestions.map { it.importChapterTitle }
-                        .filter { it.isNotBlank() }.distinct().size
-                }
-                if (recognizedChapters > 0) {
-                    val unassigned = editableQuestions.count { it.chapterId.isBlank() && it.importChapterTitle.isBlank() }
-                    NoticeCard(
-                        if (keepImportChapters) "识别 $recognizedChapters 个章节 · $unassigned 题未分章节"
-                        else "本次导入的题目将保持未分章节。",
-                        warning = false
-                    )
-                    TextButton(onClick = { keepImportChapters = !keepImportChapters }) {
-                        Text(if (keepImportChapters) "本次不分章节" else "保留识别的章节")
-                    }
-                }
-                val questionsToSave = if (keepImportChapters) editableQuestions else editableQuestions.map {
-                    it.copy(chapterId = "", importChapterTitle = "")
-                }
-                val chaptersToSave = if (keepImportChapters) importedChapters else emptyList()
-
-                val warnings = importResult?.warnings.orEmpty()
-                val anomalyQuestions = editableQuestions.filter { question ->
-                    questionMatchesFilter(question, warningsForQuestion(question, warnings), ReviewFilter.ANOMALY)
-                }
-                val aiSuggestionCount = editableQuestions.count { question ->
-                    aiSuggestionsForQuestion(question, aiReviewSuggestions).any(::isActionableAiSuggestion)
-                }
-                val aiApplicableCount = editableQuestions.count { question ->
-                    aiSuggestionsForQuestion(question, aiReviewSuggestions).any(::canApplyAiSuggestion)
-                }
-                val missingAnalysisCount = editableQuestions.count(::shouldApplyAiAnalysis)
-                val aiAnalysisAppliedCount = editableQuestions.count { it.id in aiAnalysisAppliedQuestionIds.toSet() }
-                val previewQuestions = if (previewOnlyAnomaly) anomalyQuestions else editableQuestions
-
-                GlassCard {
-                    Text(
-                        text = "核对与写入",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "人工核对，可用AI辅助，最后确认保存",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "人工核对",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.Edit,
-                            text = "进入沉浸核对",
-                            primary = false,
-                            onClick = {
-                                if (editableQuestions.isNotEmpty()) {
-                                    reviewFilterName = ReviewFilter.ALL.name
-                                    reviewIndex = reviewIndex.coerceIn(0, editableQuestions.lastIndex)
-                                    reviewMode = true
-                                }
-                            }
-                        )
-                        ActionPillButton(
-                            icon = Icons.Rounded.CheckCircle,
-                            text = if (previewOnlyAnomaly) "显示全部题" else "仅看异常题",
-                            primary = previewOnlyAnomaly,
-                            onClick = {
-                                val nextOnlyAnomaly = !previewOnlyAnomaly
-                                previewOnlyAnomaly = nextOnlyAnomaly
-                                statusText = if (nextOnlyAnomaly) {
-                                    "快速预览已切换为仅显示异常题，共 ${anomalyQuestions.size} 题。"
-                                } else {
-                                    "快速预览已切换为全部题目。"
-                                }
-                                isStatusWarn = false
-                            }
-                        )
-                        ActionPillButton(
-                            icon = Icons.Rounded.Description,
-                            text = "看缺解析 $missingAnalysisCount",
-                            primary = false,
-                            enabled = missingAnalysisCount > 0,
-                            onClick = {
-                                reviewFilterName = ReviewFilter.MISSING_ANALYSIS.name
-                                firstMatchingQuestionIndex(
-                                    questions = editableQuestions,
-                                    warnings = warnings,
-                                    aiSuggestions = aiReviewSuggestions,
-                                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-                                    filter = ReviewFilter.MISSING_ANALYSIS
-                                )?.let { reviewIndex = it }
-                                reviewMode = true
-                            }
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "AI 辅助",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            text = "AI重构",
-                            primary = QuizRepository.isAiConfigured() && QuizRepository.aiRefactorEnabled,
-                            modifier = Modifier
-                                .weight(1f)
-                                .alpha(if (QuizRepository.isAiConfigured() && QuizRepository.aiRefactorEnabled) 1f else ShirohaDimens.DisabledAlpha),
-                            fillWidthContent = true,
-                            enabled = editableQuestions.isNotEmpty() && rawText.isNotBlank() && !isImportBusy,
-                            onClick = {
-                                if (!QuizRepository.isAiConfigured()) {
-                                    showAiConfigPrompt = true
-                                    statusText = "AI 重构：请先在个人偏好 → AI 设置中配置接口。"
-                                    isStatusWarn = true
-                                    return@ActionPillButton
-                                }
-                                if (!QuizRepository.aiRefactorEnabled) {
-                                    statusText = "AI 重构未启用，请先在个人偏好 → AI 设置中开启。"
-                                    isStatusWarn = true
-                                    return@ActionPillButton
-                                }
-                                val sourceText = rawText.trim()
-                                val answerSourceText = answerText.trim()
-                                if (sourceText.isBlank()) {
-                                    statusText = "AI 重构需要原始文本，请先导入或粘贴题库文本。"
-                                    isStatusWarn = true
-                                    return@ActionPillButton
-                                }
-                                val sourceLength = sourceText.length + answerSourceText.length
-                                if (sourceLength > QuizRepository.aiRefactorMaxChars) {
-                                    statusText = "AI 重构：原文约 ${sourceLength} 字，超过当前上限 ${QuizRepository.aiRefactorMaxChars} 字。请在 AI 设置中调大上限，或拆分题库后处理。"
-                                    isStatusWarn = true
-                                    return@ActionPillButton
-                                }
-                                val warningTexts = displayResult.warnings.map { warning ->
-                                    val numberText = warning.questionNumber?.takeIf { it.isNotBlank() }?.let { "题号$it：" }.orEmpty()
-                                    "${warning.level.name}：$numberText${warning.message}"
-                                }.distinct().take(120)
-                                val beforeCount = editableQuestions.size
-                                aiBatchState = null
-                                statusText = "AI 重构中：优先生成结构化题目 JSON；结构化校验失败时自动退回标准文本重解析。"
-                                isStatusWarn = false
-                                importScope.launch {
-                                    isImportBusy = true
-                                    busyText = "AI 重构中……"
-                                    runCatching {
-                                        withContext(Dispatchers.IO) {
-                                            val refactorResult = ShirohaAiClient.refactorQuestions(
-                                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                                                apiKey = QuizRepository.aiApiKey,
-                                                modelName = QuizRepository.aiModelName,
-                                                rawText = sourceText,
-                                                answerText = answerSourceText,
-                                                currentQuestions = editableQuestions,
-                                                warnings = warningTexts,
-                                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
-                                            )
-                                            val cleanedText = refactorResult.cleanedText.orEmpty().trim()
-                                            val cleanedAnswerText = refactorResult.cleanedAnswerText.orEmpty().trim()
-                                            val reparsedResult = if (cleanedText.isNotBlank()) {
-                                                val parsed = if (cleanedAnswerText.isNotBlank()) {
-                                                    QuizImportParser.parseDualText(cleanedText, cleanedAnswerText)
-                                                } else {
-                                                    QuizImportParser.parseStandardText(cleanedText)
-                                                }
-                                                if (importedImages.isNotEmpty()) {
-                                                    QuestionImageBinder.attach(parsed, importedImages)
-                                                } else {
-                                                    parsed
-                                                }
-                                            } else {
-                                                null
-                                            }
-                                            AiRefactorApplyResult(refactorResult = refactorResult, reparsedResult = reparsedResult)
-                                        }
-                                    }.onSuccess { applyResult ->
-                                        val refactorResult = applyResult.refactorResult
-                                        val reparsedResult = applyResult.reparsedResult
-                                        val directQuestions = refactorResult.questions
-                                        val refactorNotes = (
-                                            refactorResult.notes +
-                                                refactorResult.structuredValidationIssues.map { "结构化校验：$it" }
-                                            ).distinct()
-
-                                        if (refactorResult.structuredUsable && directQuestions.isNotEmpty()) {
-                                            val countNote = if (beforeCount > 0 && directQuestions.size != beforeCount) {
-                                                listOf("结构化重构题数由 $beforeCount 题变为 ${directQuestions.size} 题，请重点核对是否存在合并、漏题或原解析碎片。")
-                                            } else {
-                                                emptyList()
-                                            }
-                                            val directBaseResult = displayResult.copy(
-                                                questions = directQuestions,
-                                                strategyName = "${displayResult.strategyName} + AI结构化重构",
-                                                warnings = emptyList(),
-                                                diagnostics = displayResult.diagnostics.copy(
-                                                    blockCount = directQuestions.size,
-                                                    answeredCount = directQuestions.count { it.answer.isNotEmpty() || it.blankAnswers.any { group -> group.isNotEmpty() } },
-                                                    candidateCount = directQuestions.size,
-                                                    notes = (
-                                                        displayResult.diagnostics.notes +
-                                                            "AI重构：优先采用结构化 JSON，由 $beforeCount 题重整为 ${directQuestions.size} 题。" +
-                                                            refactorNotes +
-                                                            countNote
-                                                        ).distinct()
-                                                )
-                                            )
-                                            val directBoundResult = if (importedImages.isNotEmpty()) {
-                                                QuestionImageBinder.attach(directBaseResult, importedImages)
-                                            } else {
-                                                directBaseResult
-                                            }
-                                            val refactoredQuestions = directBoundResult.questions
-                                            val nextWarnings = refreshImportWarningsForQuestions(
-                                                aiRefactorImportWarnings(
-                                                    refactorNotes + countNote,
-                                                    "AI重构已采用结构化题目 JSON，并通过基础结构校验。请人工确认题量、题干、选项、答案和解析后再保存。"
-                                                ) + directBoundResult.warnings,
-                                                refactoredQuestions
-                                            )
-                                            val nextResult = directBoundResult.copy(
-                                                warnings = nextWarnings
-                                            )
-                                            importResult = nextResult
-                                            editableQuestions = refactoredQuestions
-                                            reviewIndex = 0
-                                            reviewFilterName = ReviewFilter.ALL.name
-                                            previewOnlyAnomaly = false
-                                            aiReviewedQuestionIds = emptyList()
-                                            aiAnalyzedQuestionIds = emptyList()
-                                            aiAnalysisAppliedQuestionIds = emptyList()
-                                            aiReviewSuggestions = emptyList()
-                                            statusText = "AI 重构完成：已采用结构化 JSON，由 $beforeCount 题得到 ${refactoredQuestions.size} 题；未再次经过题块切割。请先人工核对，再继续 AI 核对或 AI 补解析。"
-                                            isStatusWarn = nextWarnings.isNotEmpty()
-                                        } else if (reparsedResult != null && reparsedResult.questions.isNotEmpty()) {
-                                            val refactoredQuestions = reparsedResult.questions
-                                            val fallbackLabel = if (refactorResult.usedCleanTextFallback) {
-                                                "结构化 JSON 校验失败后已自动使用 clean_text 兜底，并重新本地解析。"
-                                            } else {
-                                                "AI 返回 clean_text，已重新本地解析。"
-                                            }
-                                            val nextWarnings = refreshImportWarningsForQuestions(
-                                                aiRefactorImportWarnings(
-                                                    refactorNotes,
-                                                    "$fallbackLabel 请人工确认题量、题干、选项、答案和解析后再保存。"
-                                                ) + reparsedResult.warnings,
-                                                refactoredQuestions
-                                            )
-                                            val nextResult = reparsedResult.copy(
-                                                strategyName = "AI文本兜底重解析 + ${reparsedResult.strategyName}",
-                                                warnings = nextWarnings,
-                                                diagnostics = reparsedResult.diagnostics.copy(
-                                                    notes = (
-                                                        reparsedResult.diagnostics.notes +
-                                                            "AI重构：结构化结果未直接采用，已走 clean_text 兜底，由 $beforeCount 题解析为 ${refactoredQuestions.size} 题。" +
-                                                            refactorNotes
-                                                        ).distinct()
-                                                )
-                                            )
-                                            importResult = nextResult
-                                            editableQuestions = refactoredQuestions
-                                            reviewIndex = 0
-                                            reviewFilterName = ReviewFilter.ALL.name
-                                            previewOnlyAnomaly = false
-                                            aiReviewedQuestionIds = emptyList()
-                                            aiAnalyzedQuestionIds = emptyList()
-                                            aiAnalysisAppliedQuestionIds = emptyList()
-                                            aiReviewSuggestions = emptyList()
-                                            statusText = "AI 重构完成：结构化结果不可直接采用，已自动退回标准文本重解析，由 $beforeCount 题得到 ${refactoredQuestions.size} 题。请先人工核对。"
-                                            isStatusWarn = true
-                                        } else if (reparsedResult != null) {
-                                            statusText = "AI 重构已退回标准文本，但本地重解析仍未得到可用题目，当前待核对结果未改动。"
-                                            isStatusWarn = true
-                                        } else {
-                                            statusText = "AI 重构没有得到通过校验的结构化题目或可用文本兜底，当前待核对结果未改动。"
-                                            isStatusWarn = true
-                                        }
-                                    }.onFailure { error ->
-                                        statusText = "AI 重构失败：${error.message ?: "请检查接口配置"}"
-                                        isStatusWarn = true
-                                    }
-                                    isImportBusy = false
-                                    busyText = ""
-                                }
-                            }
-                        )
-                        ActionPillButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            text = "AI核对",
-                            primary = QuizRepository.isAiConfigured() && QuizRepository.aiReviewEnabled,
-                            modifier = Modifier
-                                .weight(1f)
-                                .alpha(if (QuizRepository.isAiConfigured() && QuizRepository.aiReviewEnabled) 1f else ShirohaDimens.DisabledAlpha),
-                            fillWidthContent = true,
-                            enabled = editableQuestions.isNotEmpty() && !isImportBusy,
-                            onClick = { openAiTaskSheet(AiImportTaskMode.REVIEW) }
-                        )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.AutoAwesome,
-                            text = "AI补解析",
-                            primary = QuizRepository.isAiConfigured() && QuizRepository.aiAnalysisEnabled,
-                            modifier = Modifier
-                                .weight(1f)
-                                .alpha(if (QuizRepository.isAiConfigured() && QuizRepository.aiAnalysisEnabled) 1f else ShirohaDimens.DisabledAlpha),
-                            fillWidthContent = true,
-                            enabled = editableQuestions.isNotEmpty() && !isImportBusy,
-                            onClick = { openAiTaskSheet(AiImportTaskMode.ANALYSIS) }
-                        )
-
-                        ActionPillButton(
-                            icon = Icons.Rounded.CheckCircle,
-                            text = "看AI建议 $aiSuggestionCount",
-                            primary = aiSuggestionCount > 0,
-                            modifier = Modifier.weight(1f),
-                            fillWidthContent = true,
-                            enabled = aiSuggestionCount > 0,
-                            onClick = {
-                                reviewFilterName = ReviewFilter.AI_SUGGESTION.name
-                                firstMatchingQuestionIndex(
-                                    questions = editableQuestions,
-                                    warnings = warnings,
-                                    aiSuggestions = aiReviewSuggestions,
-                                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-                                    filter = ReviewFilter.AI_SUGGESTION
-                                )?.let { reviewIndex = it }
-                                reviewMode = true
-                            }
-                        )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.CheckCircle,
-                            text = "看可采纳 $aiApplicableCount",
-                            primary = aiApplicableCount > 0,
-                            enabled = aiApplicableCount > 0,
-                            onClick = {
-                                reviewFilterName = ReviewFilter.AI_APPLICABLE.name
-                                firstMatchingQuestionIndex(
-                                    questions = editableQuestions,
-                                    warnings = warnings,
-                                    aiSuggestions = aiReviewSuggestions,
-                                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-                                    filter = ReviewFilter.AI_APPLICABLE
-                                )?.let { reviewIndex = it }
-                                reviewMode = true
-                            }
-                        )
-                        ActionPillButton(
-                            icon = Icons.Rounded.Description,
-                            text = "看AI补解析 $aiAnalysisAppliedCount",
-                            primary = aiAnalysisAppliedCount > 0,
-                            enabled = aiAnalysisAppliedCount > 0,
-                            onClick = {
-                                reviewFilterName = ReviewFilter.AI_ANALYZED.name
-                                firstMatchingQuestionIndex(
-                                    questions = editableQuestions,
-                                    warnings = warnings,
-                                    aiSuggestions = aiReviewSuggestions,
-                                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds,
-                                    filter = ReviewFilter.AI_ANALYZED
-                                )?.let { reviewIndex = it }
-                                reviewMode = true
-                            }
-                        )
-                        }
-                    }
-                    aiBatchState?.let { state ->
-                        Spacer(Modifier.height(10.dp))
-                        AiImportBatchProgressCard(
-                            state = state,
-                            onStop = {
-                                aiStopRequested = true
-                                aiBatchState = aiBatchState?.copy(
-                                    status = AiImportBatchStatus.STOPPING,
-                                    message = "当前批次完成后停止，不再发送下一批。"
-                                )
-                            },
-                            onContinue = {
-                                if (state.status == AiImportBatchStatus.COMPLETED) {
-                                    openAiTaskSheet(state.mode)
-                                } else {
-                                    continueAiBatch(state)
-                                }
-                            }
-                        )
-                    }
-                    val aiStatusText = statusText.takeIf {
-                        aiBatchState == null && shouldShowAiStatusInImport(it)
-                    }
-                    if (aiStatusText != null) {
-                        Spacer(Modifier.height(10.dp))
-                        NoticeCard(aiStatusText, warning = isStatusWarn)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = "确认写入",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.Save,
-                            text = "新建题库",
-                            primary = saveMode == ImportSaveMode.NEW_BANK.name,
-                            modifier = Modifier.weight(1f),
-                            fillWidthContent = true,
-                            onClick = { saveMode = ImportSaveMode.NEW_BANK.name }
-                        )
-                        ActionPillButton(
-                            icon = Icons.Rounded.Add,
-                            text = "追加题目",
-                            primary = saveMode == ImportSaveMode.APPEND_TO_BANK.name,
-                            modifier = Modifier.weight(1f),
-                            fillWidthContent = true,
-                            onClick = {
-                                saveMode = ImportSaveMode.APPEND_TO_BANK.name
-                                if (appendTargetBankId == null) {
-                                    appendTargetBankId = QuizRepository.activeBank()?.id ?: QuizRepository.banks.firstOrNull()?.id
-                                }
-                            }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (saveMode == ImportSaveMode.NEW_BANK.name) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = newBankName,
-                                onValueChange = { newBankName = it },
-                                label = { Text("二级题库名") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            val bankGroups = QuizRepository.banks.map { it.groupName.trim() }
-                            val isNewGroup = newBankGroupName != DEFAULT_BANK_GROUP_NAME && newBankGroupName !in bankGroups
-                            SelectionField("一级分组", newBankGroupName, detail = "新分组".takeIf { isNewGroup }) {
-                                showNewBankGroupPicker = true
-                            }
-                            if (showNewBankGroupPicker) {
-                                ImportGroupPicker(
-                                    currentGroup = newBankGroupName,
-                                    bankGroups = bankGroups,
-                                    onDismiss = { showNewBankGroupPicker = false },
-                                    onApply = { group ->
-                                        newBankGroupName = group
-                                        showNewBankGroupPicker = false
-                                    }
-                                )
-                            }
-                            ActionPillButton(
-                                icon = Icons.Rounded.Save,
-                                text = "保存新题库",
-                                primary = true,
-                                onClick = {
-                                    val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
-                                    val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
-                                    QuizRepository.importBank(context, bankName, questionsToSave, cleanGroupName, chaptersToSave)
-                                    statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
-                                    isStatusWarn = false
-                                    if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
-                                    onImportSaved()
-                                }
-                            )
-                        }
-                    } else {
-                        val appendTargetBank = QuizRepository.banks.firstOrNull { it.id == appendTargetBankId }
-                            ?: QuizRepository.activeBank()
-                            ?: QuizRepository.banks.firstOrNull()
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            NoticeCard("追加导入会保留旧题并添加新题；本版不会自动去重，也不会替换原题库。", warning = false)
-                            if (QuizRepository.banks.isEmpty()) {
-                                NoticeCard("当前没有可追加的旧题库，请先保存为新题库。", warning = true)
-                            } else {
-                                Text(
-                                    text = "选择目标题库",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    QuizRepository.banks.forEach { bank ->
-                                        val selected = bank.id == appendTargetBank?.id
-                                        ActionPillButton(
-                                            icon = Icons.Rounded.Done,
-                                            text = bankDisplayPath(bank.groupName, bank.name),
-                                            primary = selected,
-                                            onClick = { appendTargetBankId = bank.id }
-                                        )
-                                    }
-                                }
-                                ActionPillButton(
-                                    icon = Icons.Rounded.Add,
-                                    text = "追加到选中题库",
-                                    primary = true,
-                                    enabled = appendTargetBank != null,
-                                    onClick = {
-                                        val target = appendTargetBank ?: return@ActionPillButton
-                                        val oldCount = target.questions.size
-                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsToSave, chaptersToSave)
-                                        statusText = if (success) {
-                                            "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
-                                        } else {
-                                            "追加失败：没有找到目标题库。"
-                                        }
-                                        isStatusWarn = !success
-                                        if (success) {
-                                            if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
-                                            onImportSaved()
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                NativeImportPreview(
-                    questions = previewQuestions,
-                    totalQuestionCount = editableQuestions.size,
-                    onlyShowAnomaly = previewOnlyAnomaly,
-                    aiSuggestions = aiReviewSuggestions,
-                    aiReviewedQuestionIds = aiReviewedQuestionIds,
-                    aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                    aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
-                )
-            }
-
-            if (importResult == null && rawText.isNotBlank()) {
+            if (ui.importResult == null && ui.rawText.isNotBlank()) {
                 LoadingIllustration(
                     text = "准备好以后，点击“开始解析”。",
                     imageRes = R.drawable.illus_loading_state_webp
@@ -2011,240 +867,28 @@ internal fun ImportScreen(
         }
     }
 
-    val aiTaskSheetMode = aiTaskSheetModeName?.let { name: String ->
-        runCatching { AiImportTaskMode.valueOf(name) }.getOrNull()
-    }
-    if (aiTaskSheetMode != null) {
-        val selectedScope = runCatching { AiImportScope.valueOf(aiTaskScopeName) }
-            .getOrDefault(AiImportScope.CURRENT_FILTER)
-        val currentFilter = if (previewOnlyAnomaly) ReviewFilter.ANOMALY else reviewFilterFromName(reviewFilterName)
-        val currentWarnings = importResult?.warnings.orEmpty()
-        val processedIds = when (aiTaskSheetMode) {
-            AiImportTaskMode.REVIEW -> aiReviewedQuestionIds.toSet()
-            AiImportTaskMode.ANALYSIS -> aiAnalyzedQuestionIds.toSet()
-        }
-        fun eligibleFor(scope: AiImportScope): List<Question> {
-            val scoped = aiImportScopeQuestions(
-                mode = aiTaskSheetMode,
-                scope = scope,
-                questions = editableQuestions,
-                warnings = currentWarnings,
-                currentFilter = currentFilter,
-                currentIndex = reviewIndex,
-                customStart = aiTaskRangeStart,
-                customEnd = aiTaskRangeEnd,
-                aiSuggestions = aiReviewSuggestions,
-                aiReviewedQuestionIds = aiReviewedQuestionIds,
-                aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
-            )
-            return if (aiTaskSkipProcessed) scoped.filterNot { it.id in processedIds } else scoped
-        }
-        val scopeCounts = AiImportScope.values().associateWith { scope -> eligibleFor(scope).size }
-        val selectedEligibleQuestions = eligibleFor(selectedScope)
-        val requestedTotal = when (aiTaskTotalChoice) {
-            10, 20, 50 -> aiTaskTotalChoice
-            else -> aiTaskCustomTotal
-        }.coerceAtLeast(1)
-        val plannedCount = requestedTotal.coerceAtMost(selectedEligibleQuestions.size)
-        val batchSize = aiImportBatchSize(aiTaskSheetMode)
-        val estimatedBatches = if (plannedCount == 0) 0 else (plannedCount + batchSize - 1) / batchSize
-        val currentFilterLabel = reviewFilterLabel(currentFilter)
-        val selectedScopeLabel = aiImportScopeLabel(
-            mode = aiTaskSheetMode,
-            scope = selectedScope,
-            currentFilterLabel = currentFilterLabel,
-            customStart = aiTaskRangeStart,
-            customEnd = aiTaskRangeEnd
-        )
-
-        AiImportRangeSheet(
-            mode = aiTaskSheetMode,
-            selectedScope = selectedScope,
-            scopeCounts = scopeCounts,
-            currentFilterLabel = currentFilterLabel,
-            customRangeStart = aiTaskRangeStart,
-            customRangeEnd = aiTaskRangeEnd,
-            skipProcessed = aiTaskSkipProcessed,
-            totalChoice = aiTaskTotalChoice,
-            customTotal = aiTaskCustomTotal,
-            eligibleCount = selectedEligibleQuestions.size,
-            plannedCount = plannedCount,
-            estimatedBatches = estimatedBatches,
-            batchSize = batchSize,
-            onScopeChange = { scope ->
-                if (scope == AiImportScope.CUSTOM_RANGE) {
-                    aiRangeStartInput = aiTaskRangeStart.toString()
-                    aiRangeEndInput = aiTaskRangeEnd.toString()
-                    aiDialogError = null
-                    showAiCustomRangeDialog = true
-                } else {
-                    aiTaskScopeName = scope.name
-                }
-            },
-            onSkipProcessedChange = { aiTaskSkipProcessed = it },
-            onTotalChoiceChange = { choice ->
-                if (choice == AI_CUSTOM_TOTAL_CHOICE) {
-                    aiCustomTotalInput = aiTaskCustomTotal.coerceAtMost(selectedEligibleQuestions.size.coerceAtLeast(1)).toString()
-                    aiDialogError = null
-                    showAiCustomTotalDialog = true
-                } else {
-                    aiTaskTotalChoice = choice
-                }
-            },
-            onDismiss = { aiTaskSheetModeName = null },
-            onStart = {
-                if (plannedCount > 0) {
-                    val plannedQuestions = selectedEligibleQuestions.take(plannedCount)
-                    aiTaskSheetModeName = null
-                    launchAiBatch(
-                        mode = aiTaskSheetMode,
-                        targetQuestions = plannedQuestions,
-                        scopeLabel = selectedScopeLabel
-                    )
-                }
-            }
-        )
-    }
-
-    if (showAiCustomTotalDialog) {
-        val mode = aiTaskSheetMode
-        val selectedScope = runCatching { AiImportScope.valueOf(aiTaskScopeName) }
-            .getOrDefault(AiImportScope.CURRENT_FILTER)
-        val currentFilter = if (previewOnlyAnomaly) ReviewFilter.ANOMALY else reviewFilterFromName(reviewFilterName)
-        val currentWarnings = importResult?.warnings.orEmpty()
-        val processedIds = when (mode) {
-            AiImportTaskMode.REVIEW -> aiReviewedQuestionIds.toSet()
-            AiImportTaskMode.ANALYSIS -> aiAnalyzedQuestionIds.toSet()
-            null -> emptySet()
-        }
-        val maxCount = if (mode == null) 0 else {
-            aiImportScopeQuestions(
-                mode = mode,
-                scope = selectedScope,
-                questions = editableQuestions,
-                warnings = currentWarnings,
-                currentFilter = currentFilter,
-                currentIndex = reviewIndex,
-                customStart = aiTaskRangeStart,
-                customEnd = aiTaskRangeEnd,
-                aiSuggestions = aiReviewSuggestions,
-                aiReviewedQuestionIds = aiReviewedQuestionIds,
-                aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
-                aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
-            ).let { questions: List<Question> ->
-                if (aiTaskSkipProcessed) questions.count { question: Question -> question.id !in processedIds } else questions.size
-            }
-        }
-        AiNumberInputDialog(
-            title = "自定义处理数量",
-            message = "本次处理多少题？当前范围内可处理 $maxCount 题。",
-            value = aiCustomTotalInput,
-            label = "处理题数",
-            error = aiDialogError,
-            onValueChange = {
-                aiCustomTotalInput = it.filter { ch -> ch.isDigit() }.take(6)
-                aiDialogError = null
-            },
-            onDismiss = {
-                showAiCustomTotalDialog = false
-                aiDialogError = null
-            },
-            onConfirm = {
-                val value = aiCustomTotalInput.toIntOrNull()
-                when {
-                    maxCount <= 0 -> aiDialogError = "当前范围没有可处理题目。"
-                    value == null || value < 1 -> aiDialogError = "请输入不少于1的整数。"
-                    value > maxCount -> aiDialogError = "不能超过当前可处理的 $maxCount 题。"
-                    else -> {
-                        aiTaskCustomTotal = value
-                        aiTaskTotalChoice = AI_CUSTOM_TOTAL_CHOICE
-                        showAiCustomTotalDialog = false
-                        aiDialogError = null
-                    }
-                }
-            }
-        )
-    }
-
-    if (showAiCustomRangeDialog) {
-        AiRangeInputDialog(
-            startValue = aiRangeStartInput,
-            endValue = aiRangeEndInput,
-            maxQuestionCount = editableQuestions.size,
-            error = aiDialogError,
-            onStartValueChange = {
-                aiRangeStartInput = it.filter { ch -> ch.isDigit() }.take(6)
-                aiDialogError = null
-            },
-            onEndValueChange = {
-                aiRangeEndInput = it.filter { ch -> ch.isDigit() }.take(6)
-                aiDialogError = null
-            },
-            onDismiss = {
-                showAiCustomRangeDialog = false
-                aiDialogError = null
-            },
-            onConfirm = {
-                val start = aiRangeStartInput.toIntOrNull()
-                val end = aiRangeEndInput.toIntOrNull()
-                when {
-                    editableQuestions.isEmpty() -> aiDialogError = "当前没有可选择的题目。"
-                    start == null || end == null -> aiDialogError = "请输入完整的起始题和结束题。"
-                    start !in 1..editableQuestions.size || end !in 1..editableQuestions.size -> {
-                        aiDialogError = "范围必须在1～${editableQuestions.size}之间。"
-                    }
-                    start > end -> aiDialogError = "起始题不能大于结束题。"
-                    else -> {
-                        aiTaskRangeStart = start
-                        aiTaskRangeEnd = end
-                        aiTaskScopeName = AiImportScope.CUSTOM_RANGE.name
-                        showAiCustomRangeDialog = false
-                        aiDialogError = null
-                    }
-                }
-            }
-        )
-    }
-
-    if (showAiConfigPrompt) {
-        AlertDialog(
-            onDismissRequest = { showAiConfigPrompt = false },
-            title = { Text("需要配置 AI 接口") },
-            text = { Text("请先在 我的 → AI 设置 中配置接口。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showAiConfigPrompt = false
-                        onOpenPreference()
-                    }
-                ) {
-                    Text("去配置")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiConfigPrompt = false }) {
-                    Text("稍后再说")
-                }
-            }
-        )
-    }
+    AnkiPreviewDialog(ui, actions)
+    AiTaskSheetDialogHost(ui, actions)
+    AiCustomTotalDialogHost(ui, actions)
+    AiCustomRangeDialogHost(ui)
+    AiConfigPromptDialogHost(ui, actions)
 }
 
-private const val LARGE_TEXT_PREVIEW_THRESHOLD = 5000
-private const val AI_WARNING_ID_MARKER = "__AI_QID__="
-private const val IMPORT_WARNING_ID_MARKER = "__IMPORT_QID__="
-private const val LARGE_TEXT_PREVIEW_CHARS = 1200
+
+internal const val LARGE_TEXT_PREVIEW_THRESHOLD = 5000
+internal const val AI_WARNING_ID_MARKER = "__AI_QID__="
+internal const val IMPORT_WARNING_ID_MARKER = "__IMPORT_QID__="
+internal const val LARGE_TEXT_PREVIEW_CHARS = 1200
 private const val IMPORT_FILE_WARN_BYTES = 30L * 1024L * 1024L
 private const val IMPORT_FILE_BLOCK_BYTES = 80L * 1024L * 1024L
-private const val AI_CUSTOM_TOTAL_CHOICE = -1
+internal const val AI_CUSTOM_TOTAL_CHOICE = -1
 
-private enum class AiImportTaskMode(val displayName: String) {
+internal enum class AiImportTaskMode(val displayName: String) {
     REVIEW("AI 核对"),
     ANALYSIS("AI 补解析")
 }
 
-private enum class AiImportScope {
+internal enum class AiImportScope {
     CURRENT_FILTER,
     CURRENT_QUESTION,
     ANOMALY,
@@ -2252,7 +896,7 @@ private enum class AiImportScope {
     CUSTOM_RANGE
 }
 
-private enum class AiImportBatchStatus {
+internal enum class AiImportBatchStatus {
     RUNNING,
     STOPPING,
     STOPPED,
@@ -2260,7 +904,7 @@ private enum class AiImportBatchStatus {
     FAILED
 }
 
-private data class AiImportBatchState(
+internal data class AiImportBatchState(
     val mode: AiImportTaskMode,
     val scopeLabel: String,
     val status: AiImportBatchStatus,
@@ -2276,12 +920,12 @@ private data class AiImportBatchState(
     val message: String
 )
 
-private sealed interface AiImportBatchResponse {
+internal sealed interface AiImportBatchResponse {
     data class Review(val suggestions: List<AiReviewSuggestion>) : AiImportBatchResponse
     data class Analysis(val suggestions: List<AiAnalysisSuggestion>) : AiImportBatchResponse
 }
 
-private fun aiImportBatchSize(mode: AiImportTaskMode): Int {
+internal fun aiImportBatchSize(mode: AiImportTaskMode): Int {
     val configuredSize = QuizRepository.aiMaxQuestions.coerceIn(5, 100)
     return when (mode) {
         AiImportTaskMode.REVIEW -> configuredSize
@@ -2289,7 +933,7 @@ private fun aiImportBatchSize(mode: AiImportTaskMode): Int {
     }
 }
 
-private fun aiImportScopeQuestions(
+internal fun aiImportScopeQuestions(
     mode: AiImportTaskMode,
     scope: AiImportScope,
     questions: List<Question>,
@@ -2336,7 +980,7 @@ private fun aiImportScopeQuestions(
     }
 }
 
-private fun aiImportScopeLabel(
+internal fun aiImportScopeLabel(
     mode: AiImportTaskMode,
     scope: AiImportScope,
     currentFilterLabel: String,
@@ -2383,7 +1027,7 @@ private fun aiImportScopeOptionLabel(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AiImportRangeSheet(
+internal fun AiImportRangeSheet(
     mode: AiImportTaskMode,
     selectedScope: AiImportScope,
     scopeCounts: Map<AiImportScope, Int>,
@@ -2644,7 +1288,7 @@ private fun AiImportTotalChoice(
 }
 
 @Composable
-private fun AiImportBatchProgressCard(
+internal fun AiImportBatchProgressCard(
     state: AiImportBatchState,
     onStop: () -> Unit,
     onContinue: () -> Unit
@@ -2748,7 +1392,7 @@ private fun AiImportBatchProgressCard(
 }
 
 @Composable
-private fun AiNumberInputDialog(
+internal fun AiNumberInputDialog(
     title: String,
     message: String,
     value: String,
@@ -2796,7 +1440,7 @@ private fun AiNumberInputDialog(
 }
 
 @Composable
-private fun AiRangeInputDialog(
+internal fun AiRangeInputDialog(
     startValue: String,
     endValue: String,
     maxQuestionCount: Int,
@@ -2857,7 +1501,7 @@ private fun AiRangeInputDialog(
     )
 }
 
-private fun formatElapsedSeconds(totalSeconds: Int): String {
+internal fun formatElapsedSeconds(totalSeconds: Int): String {
     val safeSeconds = totalSeconds.coerceAtLeast(0)
     val minutes = safeSeconds / 60
     val seconds = safeSeconds % 60
@@ -2865,7 +1509,7 @@ private fun formatElapsedSeconds(totalSeconds: Int): String {
 }
 
 @Composable
-private fun LargeImportTextPreview(
+internal fun LargeImportTextPreview(
     text: String,
     label: String,
     showEditButton: Boolean = true,
@@ -3125,7 +1769,7 @@ private fun EditorSaveButton(onClick: () -> Unit) {
 
 /** 无边框输入框配色：透明指示线 + 轻底色，避免与页面背景形成"框套框"。 */
 @Composable
-private fun flatEditorColors() = TextFieldDefaults.colors(
+internal fun flatEditorColors() = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
     disabledIndicatorColor = Color.Transparent,
@@ -3226,7 +1870,7 @@ private fun ReviewCompactButton(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NativeImportSummary(
+internal fun NativeImportSummary(
     result: ImportResult,
     aiSuggestions: List<AiReviewSuggestion>,
     aiReviewedQuestionIds: List<String>,
@@ -3348,7 +1992,7 @@ private fun NativeImportSummary(
 }
 
 @Composable
-private fun NativeImportPreview(
+internal fun NativeImportPreview(
     questions: List<Question>,
     totalQuestionCount: Int,
     onlyShowAnomaly: Boolean,
@@ -3455,7 +2099,7 @@ private fun NativeImportPreview(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun NativeQuestionReviewScreen(
+internal fun NativeQuestionReviewScreen(
     questions: List<Question>,
     warnings: List<ImportWarning>,
     aiSuggestions: List<AiReviewSuggestion>,
@@ -3708,7 +2352,7 @@ private fun NativeQuestionReviewScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewQuestionEditScreen(
+internal fun ReviewQuestionEditScreen(
     question: Question,
     questionIndex: Int,
     totalCount: Int,
@@ -4185,7 +2829,7 @@ private fun ReviewQuestionEditorContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AiReviewSuggestionCard(
+internal fun AiReviewSuggestionCard(
     suggestion: AiReviewSuggestion,
     onApply: () -> Unit
 ) {
@@ -4255,12 +2899,12 @@ private fun AiReviewSuggestionCard(
 }
 
 
-private data class AiRefactorApplyResult(
+internal data class AiRefactorApplyResult(
     val refactorResult: AiRefactorResult,
     val reparsedResult: ImportResult?
 )
 
-private fun shouldShowAiStatusInImport(text: String): Boolean {
+internal fun shouldShowAiStatusInImport(text: String): Boolean {
     return text.startsWith("AI ") ||
         text.startsWith("AI核对") ||
         text.startsWith("AI解析") ||
@@ -4272,7 +2916,7 @@ private fun shouldShowAiStatusInImport(text: String): Boolean {
 }
 
 
-private fun aiRefactorImportWarnings(
+internal fun aiRefactorImportWarnings(
     notes: List<String>,
     baseMessage: String = "AI重构已生成新的待核对结果，请人工确认题量、题干、选项、答案和解析后再保存。"
 ): List<ImportWarning> {
@@ -4293,7 +2937,7 @@ private fun aiRefactorImportWarnings(
     return dedupeImportWarnings(base + noteWarnings)
 }
 
-private fun aiSuggestionsForQuestion(
+internal fun aiSuggestionsForQuestion(
     question: Question,
     suggestions: List<AiReviewSuggestion>
 ): List<AiReviewSuggestion> {
@@ -4429,7 +3073,7 @@ private fun dedupeImportWarnings(warnings: List<ImportWarning>): List<ImportWarn
     }
 }
 
-private fun refreshImportWarningsForQuestions(
+internal fun refreshImportWarningsForQuestions(
     currentWarnings: List<ImportWarning>,
     questions: List<Question>
 ): List<ImportWarning> {
@@ -4486,7 +3130,7 @@ private fun normalizeImportWarningForDedupe(message: String): String {
         .trim('；', ';', '。', ' ', '\n', '\t')
 }
 
-private fun isAiImportWarning(warning: ImportWarning): Boolean {
+internal fun isAiImportWarning(warning: ImportWarning): Boolean {
     return warning.message.startsWith("AI建议") || warning.message.startsWith("AI 建议")
 }
 
@@ -4515,7 +3159,7 @@ private fun warningBelongsToQuestion(warning: ImportWarning, question: Question)
     return normalizeQuestionNumber(warning.questionNumber.orEmpty()) == normalizeQuestionNumber(question.number)
 }
 
-private fun aiWarningBelongsToQuestion(warning: ImportWarning, question: Question): Boolean {
+internal fun aiWarningBelongsToQuestion(warning: ImportWarning, question: Question): Boolean {
     return warningBelongsToQuestion(warning, question)
 }
 
@@ -4527,11 +3171,11 @@ private fun displayImportWarningMessage(message: String): String {
     return message.substring(0, markerIndex).trimEnd('；', ';', ' ', '\n', '\t')
 }
 
-private fun canApplyAiSuggestion(suggestion: AiReviewSuggestion): Boolean {
+internal fun canApplyAiSuggestion(suggestion: AiReviewSuggestion): Boolean {
     return suggestion.canApply && !suggestion.riskLevel.equals("hard_error", ignoreCase = true)
 }
 
-private fun isActionableAiSuggestion(suggestion: AiReviewSuggestion): Boolean {
+internal fun isActionableAiSuggestion(suggestion: AiReviewSuggestion): Boolean {
     val hasStructuredSuggestion = suggestion.suggestedType != null ||
         suggestion.suggestedAnswer.isNotEmpty() ||
         suggestion.suggestedQuestion != null ||
@@ -4580,7 +3224,7 @@ private fun suggestedTypeLabel(type: String): String = when (type.lowercase()) {
     else -> type
 }
 
-private fun applyAiReviewSuggestion(question: Question, suggestion: AiReviewSuggestion): Question {
+internal fun applyAiReviewSuggestion(question: Question, suggestion: AiReviewSuggestion): Question {
     // 复合题必须逐空校验，普通单题 AI 建议不能覆盖其答案结构。
     if (question.type == QuestionType.CLOZE) return question
     var next = question
@@ -4646,14 +3290,14 @@ private fun analysisTargetQuestions(
     return source.filter(::shouldApplyAiAnalysis)
 }
 
-private fun shouldApplyAiAnalysis(question: Question): Boolean {
+internal fun shouldApplyAiAnalysis(question: Question): Boolean {
     val clean = question.analysis.trim()
     val missingOrShortAnalysis = clean.isBlank() || clean.length < 20 || clean == "无" || clean == "暂无解析"
     val subjectiveMissingAnswer = question.type == QuestionType.SHORT && question.answer.isEmpty() && question.options.isEmpty()
     return missingOrShortAnalysis || subjectiveMissingAnswer
 }
 
-private fun applyAiAnalysisSuggestion(question: Question, generatedAnalysis: String): Question {
+internal fun applyAiAnalysisSuggestion(question: Question, generatedAnalysis: String): Question {
     val clean = generatedAnalysis.trim()
     if (clean.isBlank()) return question
     return if (question.type == QuestionType.SHORT && question.answer.isEmpty() && question.options.isEmpty()) {
@@ -4700,7 +3344,7 @@ private fun normalizeQuestionNumber(number: String): String {
     return trimmedZero.ifBlank { clean }
 }
 
-private enum class ReviewFilter {
+internal enum class ReviewFilter {
     ALL,
     ANOMALY,
     NO_ANSWER,
@@ -4715,11 +3359,11 @@ private enum class ReviewFilter {
     AI_ANALYZED
 }
 
-private fun reviewFilterFromName(name: String): ReviewFilter {
+internal fun reviewFilterFromName(name: String): ReviewFilter {
     return runCatching { ReviewFilter.valueOf(name) }.getOrDefault(ReviewFilter.ALL)
 }
 
-private fun reviewFilterLabel(filter: ReviewFilter): String = when (filter) {
+internal fun reviewFilterLabel(filter: ReviewFilter): String = when (filter) {
     ReviewFilter.ALL -> "全部"
     ReviewFilter.ANOMALY -> "仅异常"
     ReviewFilter.NO_ANSWER -> "仅无答案"
@@ -4758,7 +3402,7 @@ private fun reviewFilterCount(
     }
 }
 
-private fun firstMatchingQuestionIndex(
+internal fun firstMatchingQuestionIndex(
     questions: List<Question>,
     warnings: List<ImportWarning>,
     aiSuggestions: List<AiReviewSuggestion> = emptyList(),
@@ -4782,7 +3426,7 @@ private fun firstMatchingQuestionIndex(
     }
 }
 
-private fun warningsForQuestion(question: Question, warnings: List<ImportWarning>): List<ImportWarning> {
+internal fun warningsForQuestion(question: Question, warnings: List<ImportWarning>): List<ImportWarning> {
     return dedupeImportWarnings(
         warnings.filter { warning ->
             warningBelongsToQuestion(warning, question)
@@ -4790,7 +3434,7 @@ private fun warningsForQuestion(question: Question, warnings: List<ImportWarning
     )
 }
 
-private fun questionMatchesFilter(
+internal fun questionMatchesFilter(
     question: Question,
     warnings: List<ImportWarning>,
     filter: ReviewFilter,
@@ -5121,12 +3765,12 @@ private fun sampleAnswerText(): String = """
 3. 对
 """.trimIndent()
 
-private enum class ImportSaveMode {
+internal enum class ImportSaveMode {
     NEW_BANK,
     APPEND_TO_BANK
 }
 
-private fun defaultImportBankName(fileName: String): String {
+internal fun defaultImportBankName(fileName: String): String {
     return fileName
         .takeIf { it.isNotBlank() && it != "未选择文件" }
         ?.substringBeforeLast('.')
