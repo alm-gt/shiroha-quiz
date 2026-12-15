@@ -24,7 +24,12 @@ class DocumentRecognitionStore(context: Context) {
                 extraFormats = json.optJSONArray("extraFormats")?.let { rows ->
                     (0 until rows.length()).map { rows.optString(it) }.filter { it in listOf("docx", "html", "latex") }
                 }.orEmpty(),
-                pageRange = json.optString("pageRange", "")
+                pageRange = json.optString("pageRange", ""),
+                exportFormats = json.optJSONArray("exportFormats")?.let { rows ->
+                    (0 until rows.length()).map { rows.optString(it) }
+                        .filter { key -> OcrExportFormat.entries.any { it.key == key } }
+                        .takeIf { it.isNotEmpty() }
+                } ?: defaultExportFormatKeys()
             )
         }.getOrDefault(MinerUSettings())
     }
@@ -39,6 +44,7 @@ class DocumentRecognitionStore(context: Context) {
             .put("modelVersion", settings.modelVersion.name)
             .put("extraFormats", JSONArray(settings.extraFormats))
             .put("pageRange", settings.pageRange)
+            .put("exportFormats", JSONArray(settings.exportFormats))
         preferences.edit().putString(KEY_SETTINGS, json.toString()).apply()
     }
 

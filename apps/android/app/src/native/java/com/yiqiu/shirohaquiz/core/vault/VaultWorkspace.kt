@@ -20,6 +20,15 @@ object VaultWorkspace {
     const val PLUGIN_DIR = "plugins"
     const val INBOX_DIR = "inbox"
 
+    /**
+     * Round 13：MinerU 识别结果的专用导出目录。
+     *
+     * 单独开一个顶层目录，是为了让识别结果**不进 Inbox 自动导入链路**：
+     * `InboxImporter` 只扫 `inbox/` 顶层，其他目录天然不参与扫描，所以这里放 md/docx/图片
+     * 既不会被误当题库导入，也不必改动已有的扫描逻辑。需要导入题库时走「用于题库导入」按钮。
+     */
+    const val OCR_DIR = "ocr"
+
     fun treeUri(context: Context): Uri? {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_TREE_URI, null)

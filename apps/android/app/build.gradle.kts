@@ -41,14 +41,14 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a")
             }
-            // Round 12.2/12.3：默认包 versionCode 221 → 222 → 223，便于确认装的是最新修复包。
-            versionCode = if (latexComparison != null) 224 else 223
+            // Round 12.2/12.3/12.4：默认包 versionCode 221 → 222 → 223 → 224，便于确认装的是最新修复包。
+            versionCode = if (latexComparison != null) 225 else 224
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
             versionName = when {
-                latexComparison != null -> "0.9.21-$latexComparison-test-builtin"
-                noRatex -> "0.9.21-lite"
-                else -> "0.9.21"
+                latexComparison != null -> "0.9.22-$latexComparison-test-builtin"
+                noRatex -> "0.9.22-lite"
+                else -> "0.9.22"
             }
             if (latexComparison != null) {
                 applicationIdSuffix = ".$latexComparison.test"

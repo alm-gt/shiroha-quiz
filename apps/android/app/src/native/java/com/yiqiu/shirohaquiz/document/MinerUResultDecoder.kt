@@ -14,7 +14,10 @@ object MinerUResultDecoder {
         val importText: String,
         val hasImageReferences: Boolean,
         val images: List<DocumentImageAsset> = emptyList(),
-        val notes: List<String> = emptyList()
+        val notes: List<String> = emptyList(),
+        /** Round 13：MinerU 精准模式同时返回的 docx（请求里带 extra_formats=docx 才有）。 */
+        val docxBytes: ByteArray? = null,
+        val docxEntryName: String? = null
     )
 
     fun decodeFreeMarkdown(file: File): DecodedResult {
@@ -28,6 +31,8 @@ object MinerUResultDecoder {
         var entryCount = 0
         var markdown: String? = null
         var contentList: String? = null
+        var docxBytes: ByteArray? = null
+        var docxEntryName: String? = null
         var totalBytes = 0L
         val seen = mutableSetOf<String>()
         val extracted = linkedMapOf<String, DocumentImageAsset>()
@@ -44,17 +49,28 @@ object MinerUResultDecoder {
                 require(seen.add(safeName)) { "识别 ZIP 包含重复文件：$safeName" }
                 val isImage = safeName.substringAfterLast('/').contains(IMAGE_EXTENSION)
                 val isText = safeName == "full.md" || safeName.endsWith("/full.md") || safeName.endsWith("content_list.json")
-                if (!isImage && !isText) {
+                val isDocx = safeName.endsWith(".docx", ignoreCase = true)
+                if (!isImage && !isText && !isDocx) {
                     totalBytes += drainEntry(zip, MAX_TOTAL_BYTES - totalBytes)
                     continue
                 }
-                val limit = if (isImage) MAX_IMAGE_BYTES else MAX_MARKDOWN_BYTES
+                val limit = when {
+                    isImage -> MAX_IMAGE_BYTES
+                    isDocx -> MAX_DOCX_BYTES
+                    else -> MAX_MARKDOWN_BYTES
+                }
                 val bytes = SafeZipReader.readEntryBytes(zip, entry, limit, MAX_TOTAL_BYTES - totalBytes)
                 totalBytes += bytes.size
                 if (safeName == "full.md" || safeName.endsWith("/full.md")) {
                     markdown = bytes.toString(Charsets.UTF_8)
                 } else if (safeName.endsWith("content_list.json")) {
                     contentList = bytes.toString(Charsets.UTF_8)
+                } else if (isDocx) {
+                    // Round 13：docx 是 MinerU 直接给的 Word 版本，公式/表格都是原生 OOXML，原样留用
+                    if (docxBytes == null && bytes.isNotEmpty()) {
+                        docxBytes = bytes
+                        docxEntryName = safeName
+                    }
                 } else if (isImage) {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -88,7 +104,13 @@ object MinerUResultDecoder {
         val decoded = decodeMarkdown(replaced)
         val images = extracted.values.sortedBy { referenced.indexOf(it.marker).takeIf { position -> position >= 0 } ?: Int.MAX_VALUE }
             .mapIndexed { index, asset -> asset.copy(image = asset.image.copy(order = index + 1)) }
-        return decoded.copy(hasImageReferences = MARKDOWN_IMAGE.containsMatchIn(value) || images.isNotEmpty(), images = images, notes = notes.distinct())
+        return decoded.copy(
+            hasImageReferences = MARKDOWN_IMAGE.containsMatchIn(value) || images.isNotEmpty(),
+            images = images,
+            notes = notes.distinct(),
+            docxBytes = docxBytes,
+            docxEntryName = docxEntryName
+        )
         } catch (error: Throwable) {
             imageDir.deleteRecursively()
             throw error
@@ -162,6 +184,7 @@ object MinerUResultDecoder {
     private const val MAX_MARKDOWN_BYTES = 24L * 1024L * 1024L
     private const val MAX_ZIP_ENTRIES = 2_000
     private const val MAX_IMAGE_BYTES = 16L * 1024L * 1024L
+    private const val MAX_DOCX_BYTES = 64L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 300L * 1024L * 1024L
     private const val MAX_IMAGE_PIXELS = 40_000_000L
     private val IMAGE_EXTENSION = Regex("\\.(png|jpe?g|webp|gif|bmp)$", RegexOption.IGNORE_CASE)

@@ -977,27 +977,28 @@ object DocumentRecognitionManager {
         }
     }
 
-    /** 逐文件保存到工作区 inbox；返回保存结果供界面提示。 */
+    /** 逐文档导出到工作区 `ocr/` 目录；返回保存结果供界面提示。 */
     suspend fun saveAllBatchResults(): OcrMarkdownSaver.Outcome {
         ensureInitialized()
-        val items = batchQueue.tasks
-            .filter { it.status == OcrTaskStatus.SUCCESS }
-            .map { it.fileName to (it.resultMarkdown ?: "") }
-        if (items.isEmpty()) {
+        val bundles = withContext(Dispatchers.IO) { exportBundles() }
+        if (bundles.isEmpty()) {
             uiMessage = "还没有成功的识别结果可保存。"
             return OcrMarkdownSaver.Outcome()
         }
         batchSaving = true
         return try {
-            val outcome = withContext(Dispatchers.IO) { OcrMarkdownSaver.saveResults(appContext, items) }
+            val formats = selectedFormats(store.loadSettings().exportFormats)
+            val outcome = withContext(Dispatchers.IO) {
+                OcrMarkdownSaver.saveResults(appContext, bundles, formats)
+            }
             if (outcome.failures.isNotEmpty()) {
                 AppLog.w("OCR", "批量保存部分失败：${outcome.failures.size} 项")
             }
             uiMessage = when {
                 outcome.files.isNotEmpty() && outcome.failures.isEmpty() ->
-                    "已保存 ${outcome.files.size} 个文件到工作区 inbox，下次扫描将自动导入。"
+                    outcome.summary() + "到工作区 ocr/（不会被 inbox 自动扫描）。"
                 outcome.files.isNotEmpty() ->
-                    "已保存 ${outcome.files.size} 个；失败 ${outcome.failures.size} 个。"
+                    outcome.summary() + "；失败 ${outcome.failures.size} 个。"
                 else -> outcome.failures.firstOrNull()?.second ?: "保存失败。"
             }
             outcome
@@ -1006,21 +1007,48 @@ object DocumentRecognitionManager {
         }
     }
 
+    /**
+     * Round 13：为每条成功结果收集导出所需的素材——正文、该批次自己的图片目录、MinerU 原始 docx。
+     * 图片目录与 docx 都在 `document_recognition/` 里按 task.id 命名，所以这里不需要额外持久化字段。
+     */
+    private fun exportBundles(): List<OcrMarkdownSaver.Bundle> {
+        val dir = recognitionDir()
+        return batchQueue.tasks
+            .filter { it.status == OcrTaskStatus.SUCCESS }
+            .map { task ->
+                val imageDir = File(dir, "batch_${task.id}_images")
+                val images = imageDir.listFiles()
+                    ?.filter { it.isFile }
+                    ?.sortedBy { it.name }
+                    .orEmpty()
+                val docx = File(dir, "batch_${task.id}.docx")
+                    .takeIf { it.isFile }
+                    ?.let { file -> runCatching { file.readBytes() }.getOrNull() }
+                OcrMarkdownSaver.Bundle(
+                    sourceName = task.fileName,
+                    markdown = task.resultMarkdown ?: "",
+                    images = images,
+                    docx = docx
+                )
+            }
+    }
+
     suspend fun saveMergedBatchResults(): OcrMarkdownSaver.Outcome {
         ensureInitialized()
-        val items = batchQueue.tasks
-            .filter { it.status == OcrTaskStatus.SUCCESS }
-            .map { it.fileName to (it.resultMarkdown ?: "") }
-        if (items.isEmpty()) {
+        val bundles = withContext(Dispatchers.IO) { exportBundles() }
+        if (bundles.isEmpty()) {
             uiMessage = "还没有成功的识别结果可合并。"
             return OcrMarkdownSaver.Outcome()
         }
         batchSaving = true
         return try {
-            val outcome = withContext(Dispatchers.IO) { OcrMarkdownSaver.saveMerged(appContext, items) }
+            val formats = selectedFormats(store.loadSettings().exportFormats)
+            val outcome = withContext(Dispatchers.IO) {
+                OcrMarkdownSaver.saveMerged(appContext, bundles, formats)
+            }
             if (outcome.files.isEmpty()) AppLog.w("OCR", "合并保存失败：${outcome.failures.firstOrNull()?.second ?: "未知原因"}")
             uiMessage = if (outcome.files.isNotEmpty()) {
-                "已合并保存为 ${outcome.files.first().fileName}。"
+                "已合并保存：${outcome.summary()}。"
             } else {
                 outcome.failures.firstOrNull()?.second ?: "合并保存失败。"
             }

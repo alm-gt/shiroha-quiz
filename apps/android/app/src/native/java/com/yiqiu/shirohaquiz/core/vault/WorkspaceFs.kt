@@ -25,4 +25,7 @@ interface WorkspaceFs {
 
     /** 覆盖写；父目录不存在时尝试创建。失败返回 false，不抛异常。 */
     fun write(path: String, bytes: ByteArray): Boolean
+
+    /** 路径是否存在（文件或目录都算）。默认实现靠读文件猜测，SAF 实现会直接查子项。 */
+    fun exists(path: String): Boolean = read(path) != null
 }

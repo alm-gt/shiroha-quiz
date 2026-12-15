@@ -46,6 +46,14 @@ class SafWorkspaceFs(
         }.getOrNull()
     }
 
+    override fun exists(path: String): Boolean {
+        val dir = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        if (name.isBlank()) return dirDocId(dir, create = false) != null
+        val docId = dirDocId(dir, create = false) ?: return false
+        return children(docId).any { it.name.equals(name, ignoreCase = true) }
+    }
+
     override fun write(path: String, bytes: ByteArray): Boolean {
         val dir = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
@@ -145,6 +153,11 @@ class SafWorkspaceFs(
         "json" -> "application/json"
         "txt", "md", "csv" -> "text/plain"
         "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        // Round 13：识别结果导出 png/jpg/webp 时不要再落到 octet-stream，否则部分文件管理器不认
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         else -> "application/octet-stream"
     }

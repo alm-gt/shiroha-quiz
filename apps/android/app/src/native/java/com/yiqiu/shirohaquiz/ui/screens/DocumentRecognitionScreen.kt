@@ -66,6 +66,7 @@ import com.yiqiu.shirohaquiz.document.DocumentRecognitionManager
 import com.yiqiu.shirohaquiz.document.MinerUMode
 import com.yiqiu.shirohaquiz.document.MinerUModelVersion
 import com.yiqiu.shirohaquiz.document.MinerUSettings
+import com.yiqiu.shirohaquiz.document.OcrExportFormat
 import com.yiqiu.shirohaquiz.document.OcrBatchTask
 import com.yiqiu.shirohaquiz.document.OcrFileSupport
 import com.yiqiu.shirohaquiz.document.OcrTaskStatus
@@ -301,7 +302,7 @@ fun DocumentRecognitionScreen(
         AlertDialog(
             onDismissRequest = { showMergeConfirm = false },
             title = { Text("合并保存？") },
-            text = { Text("所有成功结果会合成一个 Markdown 文件写入工作区 inbox。若其中一份内容有问题，整份文件都会受影响。") },
+            text = { Text("所有成功结果会合成一套文件（md / docx / 图片）写入工作区 ocr/ 的同一个目录。若其中一份内容有问题，整份文件都会受影响。") },
             confirmButton = {
                 TextButton(onClick = {
                     showMergeConfirm = false
@@ -634,6 +635,13 @@ private fun RecognitionSettingsCard(
     onClearToken: () -> Unit,
     onToggleAdvanced: () -> Unit
 ) {
+    // 导出格式至少保留一种：关掉最后一种时直接忽略，避免导出开关变成「什么都不产出」
+    val onExportFormatChange: (MinerUSettings, String, Boolean) -> Unit = { current, key, on ->
+        val next = if (on) current.exportFormats.toSet() + key else current.exportFormats.toSet() - key
+        if (next.isNotEmpty()) {
+            onSettingsChange(current.copy(exportFormats = OcrExportFormat.entries.map { it.key }.filter { it in next }))
+        }
+    }
     GlassCard {
         Text("识别设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         Text(
@@ -716,6 +724,36 @@ private fun RecognitionSettingsCard(
                 warning = true
             )
         }
+
+        Spacer(Modifier.height(14.dp))
+        Text("导出格式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "保存识别结果时同时产出这些文件；至少保留一种。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        RecognitionSwitchRow(
+            title = "Markdown (.md)",
+            desc = "正文文件，图片用相对路径引用到同名文件夹。",
+            checked = "md" in settings.exportFormats,
+            enabled = enabled,
+            onCheckedChange = { onExportFormatChange(settings, "md", it) }
+        )
+        RecognitionSwitchRow(
+            title = "Word (.docx)",
+            desc = "同一份内容生成 Word；公式降级为纯文本。",
+            checked = "docx" in settings.exportFormats,
+            enabled = enabled,
+            onCheckedChange = { onExportFormatChange(settings, "docx", it) }
+        )
+        RecognitionSwitchRow(
+            title = "图片文件夹",
+            desc = "每个文档独立的 xxx_images 目录，关闭后图片位置写成文字占位。",
+            checked = "images" in settings.exportFormats,
+            enabled = enabled,
+            onCheckedChange = { onExportFormatChange(settings, "images", it) }
+        )
 
         if (settings.mode == MinerUMode.PRECISE) {
             Spacer(Modifier.height(10.dp))

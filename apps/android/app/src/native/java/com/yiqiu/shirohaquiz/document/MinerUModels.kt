@@ -21,7 +21,9 @@ data class MinerUSettings(
     val enableFormula: Boolean = true,
     val modelVersion: MinerUModelVersion = MinerUModelVersion.VLM,
     val extraFormats: List<String> = emptyList(),
-    val pageRange: String = ""
+    val pageRange: String = "",
+    /** Round 13：识别结果导出格式（md / docx / images），默认三者全开。 */
+    val exportFormats: List<String> = defaultExportFormatKeys()
 )
 
 data class SelectedDocument(

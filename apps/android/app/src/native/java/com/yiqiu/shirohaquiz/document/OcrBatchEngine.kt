@@ -39,6 +39,15 @@ class OcrBatchEngine(
                 "模式 ${settings.mode} / OCR=${settings.isOcr}"
         )
         val cleanRange = settings.pageRange.filterNot(Char::isWhitespace)
+        // Round 13：用户勾了「导出 Word」时，精准模式顺带向 MinerU 要一份原生 docx
+        val requestSettings = if (settings.mode == MinerUMode.PRECISE &&
+            OcrExportFormat.DOCX in selectedFormats(settings.exportFormats) &&
+            "docx" !in settings.extraFormats
+        ) {
+            settings.copy(extraFormats = settings.extraFormats + "docx")
+        } else {
+            settings
+        }
         val source = withContext(Dispatchers.IO) { copyToPrivateStorage(task, settings) }
         try {
             onPhase(OcrTaskStatus.UPLOADING, 0.02f)
@@ -49,7 +58,7 @@ class OcrBatchEngine(
                     client.requestPreciseUpload(
                         fileName = task.fileName,
                         token = token,
-                        settings = settings,
+                        settings = requestSettings,
                         dataId = "shiroha_${UUID.randomUUID()}"
                     )
                 }
@@ -82,6 +91,14 @@ class OcrBatchEngine(
                         rawFile,
                         File(recognitionDir(), "batch_${task.id}_images")
                     )
+                }
+            }
+            // Round 13：把 ZIP 里的 docx 单独留档，导出时直接复用，避免二次生成
+            decoded.docxBytes?.let { bytes ->
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        File(recognitionDir(), "batch_${task.id}.docx").writeBytes(bytes)
+                    }.onFailure { AppLog.w("OCR", "保存 MinerU 原始 docx 失败 ${task.fileName}", it) }
                 }
             }
             onPhase(OcrTaskStatus.PARSING, 0.95f)
