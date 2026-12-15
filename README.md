@@ -1,3 +1,22 @@
+> [!NOTE]
+> **这是个人镜像仓库，不是上游官方发布渠道。**
+>
+> - 源码与官方 Release 在上游：[`reiqr/shiroha-quiz`](https://github.com/reiqr/shiroha-quiz)。本仓库只镜像代码、归档自测构建，与上游作者无隶属关系，不主张任何新的著作权。
+> - 本仓库代码沿用上游许可 **GPL-3.0**（`LICENSE`）；第三方组件许可见 `THIRD_PARTY_NOTICES.md`。MinerU 只通过官方 API 调用，未打包其代码。GPL-3.0 允许再分发，且本仓库已随附完整许可与版权声明，因此公开不构成侵权。
+> - 下面「本镜像归档的 Release」里的 APK 都是 **Debug 构建、仅 `arm64-v8a`**，用于自测留存，不提供担保；官方版本请走上游 Release。
+
+## 本镜像归档的 Release
+
+| 版本 | 内容 | 安装包大小 | SHA-256 |
+|---|---|---|---|
+| [`v0.9.22-native-r12.4`](https://github.com/ablikim-gt/shiroha-quiz/releases/tag/v0.9.22-native-r12.4) | 识别结果导出 md + docx + 每文档独立图片目录，迁出 inbox，新增导出格式开关 | 29,028,722 | `1c6a9977…f0aa7` |
+| [`v0.9.21-native-r12.3`](https://github.com/ablikim-gt/shiroha-quiz/releases/tag/v0.9.21-native-r12.3) | 修复 MinerU 文件名净化正则崩溃，补全失败链路日志 | 29,049,314 | `d3f1d133…ecdc5` |
+| [`v0.9.20-native-r12.2`](https://github.com/ablikim-gt/shiroha-quiz/releases/tag/v0.9.20-native-r12.2) | 拆分超大 ImportScreen，修 ART 校验崩溃 + 导航守护 | 28,994,842 | `a890f7f7…b863c` |
+
+每个 Release 都附带同轮的 `DELIVERY_REPORT.md`（变更、测试数据、已知遗留）。
+
+---
+
 <div align="center">
 
 <img src="assets/promo4.jpg" width="800" alt="Shiroha Quiz">
