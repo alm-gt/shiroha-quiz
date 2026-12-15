@@ -4,6 +4,7 @@ import android.content.Context
 import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.core.logging.LogLevel
 import com.yiqiu.shirohaquiz.core.logging.LogWriter
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -76,6 +77,21 @@ class OcrFailureLogTest {
 
         val success = AppLog.entries(context, LogLevel.INFO, keyword = "好文件")
         assertTrue("成功也要有 INFO", success.any { it.raw.contains("识别完成") })
+    }
+
+    @Test
+    fun failureIsFlushedToDiskBeforeReturning() = runBlocking {
+        val queue = OcrBatchQueue { _, _, _, _ -> throw MinerUException("Missing closing bracket in character class") }
+        queue.add(listOf(task("flush.pdf")))
+        val summary = queue.runAll(MinerUSettings(), token = "")
+        assertEquals(1, summary.failed)
+        // 注意：这里**不**调用 awaitIdleForTest，只依赖失败路径里的 AppLog.flush()
+        val raw = File(context.filesDir, "logs").listFiles()
+            ?.filter { it.name.startsWith("app-") && it.name.endsWith(".log") }
+            ?.joinToString("\n") { it.readText(Charsets.UTF_8) }
+            .orEmpty()
+        assertTrue("失败后必须已经落盘（flush），实际：$raw", raw.contains("识别失败 flush.pdf"))
+        assertTrue("堆栈也要落盘", raw.contains("Missing closing bracket"))
     }
 
     @Test

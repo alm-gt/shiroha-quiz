@@ -177,10 +177,13 @@ class OcrBatchEngine(
                 }
             } ?: throw IllegalArgumentException("无法读取所选文件：${task.fileName}。")
         } catch (error: Throwable) {
+            AppLog.e("OcrBatch", "复制所选文件到私有目录失败 ${task.fileName}（${task.sizeBytes} B）", error)
+            AppLog.flush()
             destination.delete()
             throw error
         }
         if (destination.length() <= 0L) {
+            AppLog.e("OcrBatch", "文件为空 ${task.fileName}")
             destination.delete()
             throw IllegalArgumentException("文件为空：${task.fileName}。")
         }
@@ -203,6 +206,9 @@ class OcrBatchEngine(
                 context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
                     PdfRenderer(descriptor).use { it.pageCount }
                 }
+            }.onFailure {
+                // 读不到页数不影响识别（MinerU 自己判断），但要有记录，避免「页数总是 0」没人知道为什么。
+                AppLog.w("OcrBatch", "读取 PDF 页数失败 $fileName", it)
             }.getOrNull()
         }
 
@@ -223,6 +229,8 @@ class OcrBatchEngine(
                         if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
                     }
                 }
+            }.onFailure {
+                AppLog.w("OcrBatch", "读取文件元信息失败，退回 URI 末段 $uri", it)
             }
             if (name.isBlank()) name = "document"
             return name to size

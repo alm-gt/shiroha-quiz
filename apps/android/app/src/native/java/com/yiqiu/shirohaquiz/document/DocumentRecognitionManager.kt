@@ -72,6 +72,9 @@ object DocumentRecognitionManager {
     private val managerScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
             CoroutineExceptionHandler { _, error ->
+                // Round 12.3：以前这里只写 UI 文案，日志里什么都没有，看起来就是「静默失败」。
+                AppLog.e("OcrBatch", "识别任务内部错误：" + (error.message ?: error.javaClass.name), error)
+                AppLog.flush()
                 uiMessage = "识别任务内部错误：${error.message ?: "未知错误"}"
             }
     )
@@ -88,6 +91,8 @@ object DocumentRecognitionManager {
     fun init(context: Context) {
         if (initialized) return
         appContext = context.applicationContext
+        // 兜底：日志目录必须在任何识别任务之前就可用（正常情况下 Application.attachBaseContext 已装好）。
+        AppLog.init(appContext)
         store = DocumentRecognitionStore(appContext)
         settings = store.loadSettings()
         preciseTokenConfigured = store.hasPreciseToken()
@@ -131,6 +136,7 @@ object DocumentRecognitionManager {
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Throwable) {
+                            AppLog.e("OcrBatch", "本地识别文本读取失败 ${restored.id}", error)
                             uiMessage = "本地识别文本读取失败：${error.message ?: "文件不可读"}"
                             return@launch
                         }
@@ -310,6 +316,8 @@ object DocumentRecognitionManager {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                AppLog.e("OcrBatch", "识别任务失败 $taskId", error)
+                AppLog.flush()
                 val current = task?.takeIf { it.id == taskId } ?: return@launch
                 val canContinue = current.stage in setOf(
                     DocumentTaskStage.QUEUED,
@@ -372,6 +380,7 @@ object DocumentRecognitionManager {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                AppLog.w("OcrBatch", "恢复任务查询失败 ${current.fileName}：" + (error.message ?: ""), error)
                 task?.takeIf { it.id == current.id }?.let {
                     updateTask(
                         it.copy(
@@ -411,6 +420,7 @@ object DocumentRecognitionManager {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                AppLog.e("OcrBatch", "识别文本暂存失败 ${current.id}", error)
                 uiMessage = "识别文本暂存失败：${error.message ?: "本地存储不可用"}"
             }
         }
@@ -460,6 +470,7 @@ object DocumentRecognitionManager {
             destination.deleteRecursively()
             throw cancelled
         } catch (error: Exception) {
+            AppLog.e("OcrBatch", "导入准备失败 " + current.id, error)
             destination.deleteRecursively()
             uiMessage = "导入准备失败：${error.message}"
             return false
@@ -506,6 +517,7 @@ object DocumentRecognitionManager {
                 uiMessage = "已手动合并相邻图片，请检查预览和题目归属。"
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                AppLog.e("OcrBatch", "图片合并失败 " + marker.orEmpty(), error)
                 uiMessage = "图片合并失败：${error.message}"
             } finally { isPreparingImport = false }
         }
@@ -672,6 +684,8 @@ object DocumentRecognitionManager {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
+            AppLog.e("OcrBatch", "识别结果下载/解码失败 ${localTaskId}", error)
+            AppLog.flush()
             // 下载中断是瞬时故障，仍交给上层按“可继续查询”处理；
             // 结果本身有问题（超限、解不出正文、地址失效）时重试结局相同，直接判定失败。
             if (error !is MinerUResultException && error !is IllegalArgumentException) throw error
@@ -796,10 +810,7 @@ object DocumentRecognitionManager {
         return start..end
     }
 
-    private fun sanitizeFileName(value: String): String {
-        val clean = value.replace(Regex("[\\r\\n/\\\\]"), "_").trim().take(120)
-        return clean.ifBlank { "document.pdf" }.let { if (it.lowercase().endsWith(".pdf")) it else "$it.pdf" }
-    }
+    private fun sanitizeFileName(value: String): String = OcrFileName.sanitizePdf(value)
 
     private fun recognitionDir(): File {
         return File(appContext.noBackupFilesDir, "document_recognition").apply { mkdirs() }
@@ -956,6 +967,8 @@ object DocumentRecognitionManager {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                AppLog.e("OcrBatch", "批量识别中断", error)
+                AppLog.flush()
                 uiMessage = "批量识别中断：${error.message ?: "未知错误"}"
             } finally {
                 batchRunning = false
@@ -1057,10 +1070,7 @@ object DocumentRecognitionManager {
         runCatching { store.saveBatchTasks(batchQueue.tasks) }
     }
 
-    private fun sanitizeAnyFileName(value: String): String {
-        val clean = value.replace(Regex("[\r\n/\\]"), "_").trim().take(120)
-        return clean.ifBlank { "document" }
-    }
+    private fun sanitizeAnyFileName(value: String): String = OcrFileName.sanitizeAny(value)
 
     private fun ensureInitialized() {
         check(initialized) { "DocumentRecognitionManager.init() must be called first." }

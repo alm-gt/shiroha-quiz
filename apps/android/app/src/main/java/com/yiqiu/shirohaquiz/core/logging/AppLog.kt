@@ -56,9 +56,14 @@ object AppLog {
 
     fun init(context: Context) {
         if (initialized) return
-        initialized = true
-        runCatching { LogWriter.init(context) }
+        // 只有真的把目录装好才算初始化成功：attachBaseContext 阶段若 filesDir 还不可用，
+        // 这里不能把 initialized 置位，否则 onCreate 的兜底会被跳过，日志将永久为空。
+        val ok = runCatching { LogWriter.init(context) }.isSuccess
+        initialized = ok
     }
+
+    /** 仅测试/诊断用：当前是否已成功绑定日志目录。 */
+    fun isInitialized(): Boolean = initialized
 
     fun d(tag: String, message: String, throwable: Throwable? = null) =
         write(LogLevel.DEBUG, tag, message, throwable)
@@ -71,6 +76,12 @@ object AppLog {
 
     fun e(tag: String, message: String, throwable: Throwable? = null) =
         write(LogLevel.ERROR, tag, message, throwable)
+
+    /**
+     * 强制把已排队的日志刷到磁盘（Round 12.3）。
+     * 任务失败、即将退出、或用户要导出现场时调用；正常路径不必调用（队列线程自己会写）。
+     */
+    fun flush() = runCatching { LogWriter.flush() }.let { }
 
     private fun write(level: LogLevel, tag: String, message: String, throwable: Throwable?) {
         val safeTag = LogRedaction.redact(tag).take(64)

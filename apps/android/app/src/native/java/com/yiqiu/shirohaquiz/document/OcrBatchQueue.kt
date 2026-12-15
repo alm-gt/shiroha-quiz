@@ -164,7 +164,9 @@ class OcrBatchQueue(
                     markRemainingCancelled()
                     throw cancelledRun
                 } catch (error: Throwable) {
-                    AppLog.e("OCR", "识别失败 ${next.fileName}（${next.sizeBytes} B）", error)
+                    // Round 12.3：失败即刷盘，避免用户直接杀进程时日志还在队列里。
+                    AppLog.e("OcrBatch", "识别失败 ${next.fileName}（${next.sizeBytes} B）", error)
+                    AppLog.flush()
                     update(next.id) {
                         it.copy(
                             status = OcrTaskStatus.FAILED,

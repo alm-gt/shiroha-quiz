@@ -6,7 +6,9 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 日志落盘（Round 12.1）。
@@ -25,6 +27,10 @@ object LogWriter {
     const val MAX_TOTAL_BYTES = 10L * 1024 * 1024
     const val RETENTION_DAYS = 7L
     private const val QUEUE_CAPACITY = 4096
+
+    /** 刷盘哨兵：worker 见到它就说明它之前的所有内容已经写完了。 */
+    private const val FLUSH_MARKER = "\u0000flush"
+    private val flushLatch = AtomicReference<CountDownLatch?>(null)
     private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 
     private val queue = LinkedBlockingQueue<String>(QUEUE_CAPACITY)
@@ -43,7 +49,9 @@ object LogWriter {
     private var activeIndex: Int = 1
 
     fun init(context: Context) {
-        val target = File(context.applicationContext.filesDir, DIR_NAME)
+        // attachBaseContext 阶段 applicationContext 可能为 null，直接退回传入的 context
+        val appContext = context.applicationContext ?: context
+        val target = File(appContext.filesDir, DIR_NAME)
         target.mkdirs()
         dir = target
         cleanup(target)
@@ -51,7 +59,7 @@ object LogWriter {
     }
 
     fun logDir(context: Context): File =
-        File(context.applicationContext.filesDir, DIR_NAME).apply { mkdirs() }
+        File((context.applicationContext ?: context).filesDir, DIR_NAME).apply { mkdirs() }
 
     fun append(line: String) {
         if (dir == null) return
@@ -67,6 +75,39 @@ object LogWriter {
     }
 
     fun stamp(millis: Long): String = stampFormat.format(Date(millis))
+
+    /**
+     * 强制刷盘（Round 12.3）：把一个哨兵排进队列并等它被 worker 消费。
+     * 消费到哨兵意味着此前排队的日志都已落盘，因此在「任务失败后立刻退出」的场景里不会丢现场。
+     * 超时或 worker 已死时退回 [awaitIdleForTest] 式的轮询，最终仍返回（绝不阻塞业务线程很久）。
+     */
+    fun flush(timeoutMillis: Long = 800) {
+        if (dir == null) return
+        if (worker?.isAlive != true) startWorker()
+        val latch = CountDownLatch(1)
+        flushLatch.set(latch)
+        try {
+            val accepted = queue.offer(FLUSH_MARKER)
+            if (accepted) latch.await(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
+            else awaitEmpty(timeoutMillis)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            flushLatch.compareAndSet(latch, null)
+        }
+    }
+
+    private fun awaitEmpty(timeoutMillis: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            if (queue.isEmpty()) {
+                Thread.sleep(40)
+                if (queue.isEmpty()) return
+            } else {
+                Thread.sleep(10)
+            }
+        }
+    }
 
     fun files(): List<File> = dir?.let { filesIn(it) }.orEmpty()
 
@@ -108,13 +149,26 @@ object LogWriter {
                     } catch (_: InterruptedException) {
                         return@Thread
                     }
+                    if (first == FLUSH_MARKER) {
+                        flushLatch.get()?.countDown()
+                        continue
+                    }
                     val batch = StringBuilder(first)
                     var extra = 0
                     while (extra < 128) {
                         val next = queue.poll() ?: break
+                        if (next == FLUSH_MARKER) {
+                            // 先写完已收集的批量，再回应刷盘请求
+                            val target = dir
+                            if (target != null) runCatching { writeSync(target, batch.toString()) }
+                            batch.setLength(0)
+                            flushLatch.get()?.countDown()
+                            continue
+                        }
                         batch.append('\n').append(next)
                         extra++
                     }
+                    if (batch.isEmpty()) continue
                     val target = dir ?: continue
                     runCatching { writeSync(target, batch.toString()) }
                 }
