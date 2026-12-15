@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.importer.assets.QuestionImageMarker
 import com.yiqiu.shirohaquiz.importer.assets.QuestionImportAssetExtractor
 
@@ -976,6 +977,9 @@ object DocumentRecognitionManager {
         batchSaving = true
         return try {
             val outcome = withContext(Dispatchers.IO) { OcrMarkdownSaver.saveResults(appContext, items) }
+            if (outcome.failures.isNotEmpty()) {
+                AppLog.w("OCR", "批量保存部分失败：${outcome.failures.size} 项")
+            }
             uiMessage = when {
                 outcome.files.isNotEmpty() && outcome.failures.isEmpty() ->
                     "已保存 ${outcome.files.size} 个文件到工作区 inbox，下次扫描将自动导入。"
@@ -1001,6 +1005,7 @@ object DocumentRecognitionManager {
         batchSaving = true
         return try {
             val outcome = withContext(Dispatchers.IO) { OcrMarkdownSaver.saveMerged(appContext, items) }
+            if (outcome.files.isEmpty()) AppLog.w("OCR", "合并保存失败：${outcome.failures.firstOrNull()?.second ?: "未知原因"}")
             uiMessage = if (outcome.files.isNotEmpty()) {
                 "已合并保存为 ${outcome.files.first().fileName}。"
             } else {

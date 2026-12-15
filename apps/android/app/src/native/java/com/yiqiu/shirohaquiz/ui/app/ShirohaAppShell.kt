@@ -70,6 +70,7 @@ import com.yiqiu.shirohaquiz.ui.screens.BankDetailScreen
 import com.yiqiu.shirohaquiz.ui.screens.BankListScreen
 import com.yiqiu.shirohaquiz.ui.screens.BankReviewScreen
 import com.yiqiu.shirohaquiz.ui.screens.DataManagementScreen
+import com.yiqiu.shirohaquiz.ui.screens.LogScreen
 import com.yiqiu.shirohaquiz.ui.screens.DocumentRecognitionScreen
 import com.yiqiu.shirohaquiz.ui.screens.WebDavBackupScreen
 import com.yiqiu.shirohaquiz.ui.components.WebDavTaskCapsule
@@ -123,6 +124,7 @@ private enum class MainTab(
     AiSettings("AI 设置", Icons.Rounded.Settings, showInBottomBar = false),
     DocumentRecognition("文档识别", Icons.Rounded.ImportExport, showInBottomBar = false),
     DataManagement("数据管理", Icons.Rounded.Settings, showInBottomBar = false),
+    Logs("运行日志", Icons.Rounded.Settings, showInBottomBar = false),
     CloudBackup("云端备份", Icons.Rounded.ImportExport, showInBottomBar = false),
     StandardFormat("标准格式", Icons.Rounded.ImportExport, showInBottomBar = false),
     About("关于", Icons.Rounded.Settings, showInBottomBar = false)
@@ -162,6 +164,7 @@ private fun MainTab.fallbackBackTarget(): MainTab? = when (this) {
     MainTab.AiSettings,
     MainTab.DocumentRecognition,
     MainTab.DataManagement,
+    MainTab.Logs,
     MainTab.StandardFormat,
     MainTab.About -> MainTab.Me
 }
@@ -415,6 +418,7 @@ fun ShirohaAppShell() {
                             onOpenAiSettings = { navigateTo(MainTab.AiSettings) },
                             onOpenDataManagement = { navigateTo(MainTab.DataManagement) },
                             onOpenStandardFormat = { navigateTo(MainTab.StandardFormat) },
+                            onOpenLogs = { navigateTo(MainTab.Logs) },
                             onOpenAbout = { navigateTo(MainTab.About) }
                         )
                         MainTab.Exam -> ExamScreen(
@@ -507,8 +511,10 @@ fun ShirohaAppShell() {
                         )
                         MainTab.DataManagement -> DataManagementScreen(
                             onBack = { navigateBack() },
-                            onOpenCloudBackup = { navigateTo(MainTab.CloudBackup) }
+                            onOpenCloudBackup = { navigateTo(MainTab.CloudBackup) },
+                            onOpenLogs = { navigateTo(MainTab.Logs) }
                         )
+                        MainTab.Logs -> LogScreen(onBack = { navigateBack() })
                         MainTab.CloudBackup -> WebDavBackupScreen(onBack = { navigateBack() })
                         MainTab.StandardFormat -> StandardImportFormatScreen(
                             onBack = { navigateBack() }

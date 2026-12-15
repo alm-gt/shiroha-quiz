@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -32,6 +33,11 @@ class OcrBatchEngine(
         token: String,
         onPhase: (OcrTaskStatus, Float) -> Unit
     ): String {
+        AppLog.i(
+            "OCR",
+            "开始识别 ${task.fileName}：${OcrFileSupport.fileTypeOf(task.fileName)} / ${task.sizeBytes} B / " +
+                "模式 ${settings.mode} / OCR=${settings.isOcr}"
+        )
         val cleanRange = settings.pageRange.filterNot(Char::isWhitespace)
         val source = withContext(Dispatchers.IO) { copyToPrivateStorage(task, settings) }
         try {

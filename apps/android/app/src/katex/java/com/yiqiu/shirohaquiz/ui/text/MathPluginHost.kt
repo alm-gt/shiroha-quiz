@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.text
 
 import android.webkit.JavascriptInterface
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import android.webkit.WebView
 import org.json.JSONObject
 
@@ -35,6 +36,9 @@ internal interface PluginBridge {
     fun triggerHaptic()
 
     fun showToast(message: String)
+
+    /** 插件写一条日志（Round 12.1）；长度由实现截断，防止插件刷屏写爆日志文件。 */
+    fun log(level: String, message: String)
 }
 
 /**
@@ -74,8 +78,10 @@ internal object MathPluginHost {
     fun inject(webView: WebView) {
         if (!enabled) return
         runCatching { webView.evaluateJavascript(PluginInjection.BOOTSTRAP, null) }
+            .onFailure { AppLog.w("Plugin", "注入插件钩子失败", it) }
         val script = PluginInjection.buildScript(bundle()) ?: return
         runCatching { webView.evaluateJavascript(script, null) }
+            .onFailure { AppLog.w("Plugin", "注入插件脚本失败", it) }
     }
 
     /**
@@ -112,6 +118,11 @@ internal object MathPluginHost {
         @JavascriptInterface
         fun showToast(message: String) {
             runCatching { bridge?.showToast(message) }
+        }
+
+        @JavascriptInterface
+        fun log(level: String, message: String) {
+            runCatching { bridge?.log(level, message) }
         }
     }
 

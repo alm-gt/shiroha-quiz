@@ -4,6 +4,8 @@ import android.content.Context
 import com.yiqiu.shirohaquiz.core.anki.AnkiException
 import com.yiqiu.shirohaquiz.core.anki.AnkiExporter
 import com.yiqiu.shirohaquiz.core.anki.AnkiImporter
+import com.yiqiu.shirohaquiz.core.logging.AppLog
+import com.yiqiu.shirohaquiz.core.logging.LogLevel
 import com.yiqiu.shirohaquiz.core.store.RoomStore
 import com.yiqiu.shirohaquiz.core.text.MathDomCache
 import com.yiqiu.shirohaquiz.core.vault.VaultWorkspace
@@ -42,6 +44,7 @@ object McpToolActions {
     const val MAX_FILE_READ_BYTES = 64 * 1024
     const val MAX_FILE_WRITE_BYTES = 256 * 1024
     const val MAX_APKG_BYTES = 200L * 1024 * 1024
+    const val MAX_LOG_LINES = 500
     const val SNIPPET_RADIUS = 40
 
     // ------------------------------------------------------------------ 批次 1
@@ -494,6 +497,32 @@ object McpToolActions {
         val fs = VaultWorkspace.workspaceFs(context) ?: throw ApiException("no_workspace")
         if (!fs.write(path, bytes)) throw ApiException("write_failed", "写入 $path 失败")
         return JSONObject().put("success", true).put("path", path).put("bytes", bytes.size)
+    }
+
+    // ------------------------------------------------------------------ 日志
+
+    /**
+     * 读本地运行日志。返回**已脱敏的原始行**（含堆栈续行），让模型自己看上下文，
+     * 不再做二次摘要——摘要会丢掉真正定位问题的那一行。
+     */
+    fun getAppLogs(context: Context, args: JSONObject): JSONObject {
+        val levelRaw = args.optString("level", "ALL")
+        val limit = args.optInt("limit", 100).coerceIn(1, MAX_LOG_LINES)
+        val keyword = args.optString("keyword").trim().takeIf { it.isNotEmpty() }
+        val level = LogLevel.parse(levelRaw)
+        if (levelRaw.isNotBlank() && !levelRaw.equals("ALL", true) && level == null) {
+            throw ApiException("invalid_level", "level 只支持 ALL / ERROR / WARN / INFO")
+        }
+        val entries = AppLog.entries(context, level, keyword, limit)
+        val lines = JSONArray()
+        entries.forEach { lines.put(it.raw) }
+        return JSONObject()
+            .put("level", levelRaw.uppercase(java.util.Locale.US))
+            .put("keyword", keyword ?: JSONObject.NULL)
+            .put("limit", limit)
+            .put("count", lines.length())
+            .put("lines", lines)
+            .put("hint", if (lines.length() == 0) "没有匹配的日志；可能日志已清空或时间范围外。" else "日志已脱敏，可直接引用。")
     }
 
     // ------------------------------------------------------------------ Anki

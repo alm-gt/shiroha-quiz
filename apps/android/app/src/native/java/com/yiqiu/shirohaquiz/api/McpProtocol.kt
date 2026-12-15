@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.api
 
 import android.content.Context
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -85,6 +86,7 @@ object McpProtocol {
                 isError = true
             )
         } catch (error: Throwable) {
+            AppLog.e("MCP", "工具 $name 执行异常", error)
             toolResult(error.message ?: "执行失败", isError = true)
         }
     }
@@ -97,6 +99,8 @@ object McpProtocol {
             "search_questions" -> McpToolActions.searchQuestions(context, arguments)
             "get_study_stats" -> McpToolActions.getStudyStats(context, arguments)
             "get_status" -> ShirohaApiActions.status(context)
+            // 日志（Round 12.1）
+            "get_app_logs" -> McpToolActions.getAppLogs(context, arguments)
             // 写
             "update_question" -> McpToolActions.updateQuestion(context, arguments)
             "add_question" -> McpToolActions.addQuestion(context, arguments)
@@ -127,7 +131,10 @@ object McpProtocol {
             // Anki
             "import_anki_deck" -> McpToolActions.importAnkiDeck(context, arguments)
             "export_anki_deck" -> McpToolActions.exportAnkiDeck(context, arguments)
-            else -> throw ApiException("unknown_tool", "未知工具：$name")
+            else -> {
+                AppLog.w("MCP", "调用未知工具：$name")
+                throw ApiException("unknown_tool", "未知工具：$name")
+            }
         }
 
     private fun toolResult(text: String, isError: Boolean): JSONObject = JSONObject()

@@ -158,7 +158,7 @@ curl -s -H "Authorization: Bearer $SHIROHA_TOKEN" $SHIROHA_API_URL/api/v1/status
 
 ## 4. 可用 Tools
 
-工具共 18 个（Round 12 新增两个 Anki 卡组工具），描述里带 `[Read]` / `[Write]` / `[Batch]` / `[Files]` 前缀，客户端可直接据此判断风险等级。
+工具共 19 个（Round 12 加两个 Anki 卡组工具，Round 12.1 加一个日志工具），描述里带 `[Read]` / `[Write]` / `[Batch]` / `[Files]` 前缀，客户端可直接据此判断风险等级。
 
 ### 只读
 
@@ -171,6 +171,7 @@ curl -s -H "Authorization: Bearer $SHIROHA_TOKEN" $SHIROHA_API_URL/api/v1/status
 | `[Read] list_workspace_files` | `dir?`=`inbox`/`plugins` | 列文件（名称/大小/修改时间） |
 | `[Read] read_workspace_file` | `path`（如 `inbox/数学.md`） | 读文本；超 64 KB 截断并返回 `truncated: true` |
 | `[Read] get_status` | 无 | 活跃题库、题库数、总题量 |
+| `[Read] get_app_logs` | `level?`=`ALL`/`ERROR`/`WARN`/`INFO`、`limit?`=100（≤500）、`keyword?` | 读取本地运行日志，返回已脱敏的原始行数组；level 为「不低于该级别」 |
 
 ### 写入（默认要求确认）
 
@@ -248,8 +249,11 @@ Authorization: Bearer <token>
 | POST | `/api/v1/import` | `{"name":"...","questions":[...]}` 或直接贴整份 JSON 备份 |
 | POST | `/api/v1/sync` | 触发 WebDAV 同步（202） |
 | POST | `/api/v1/plugins` | `{"filename":"x.js","content":"..."}` |
+| GET | `/api/v1/logs?level=ERROR&limit=100&keyword=mineru` | 运行日志（与 MCP `get_app_logs` 同一份实现，已脱敏） |
 
 状态码：`401` 令牌缺失/错误，`400` 参数问题（含未设置工作区），`200/202` 成功，`404` 路径不存在。
+
+日志相关：App 本地日志在 `filesDir/logs/app-YYYY-MM-DD.log`，单文件 2 MB 滚动、保留 7 天、总量 10 MB 上限；崩溃会同步写入当天日志并在下次启动提示。所有对外接口返回的内容都已脱敏（Bearer / token / password / apiKey / JWT → `***`）。
 
 ## 7. 常见问题
 

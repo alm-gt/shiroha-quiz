@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.core.store
 
 import android.content.Context
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.core.scheduler.FsrsCardState
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizFolder
@@ -286,7 +287,10 @@ object RoomStore {
      */
     fun enforceRenderedHtmlLimit() {
         val db = database ?: return
-        executor.execute { runCatching { trimRenderedHtml(db) } }
+        executor.execute {
+            runCatching { trimRenderedHtml(db) }
+                .onFailure { AppLog.w("Room", "渲染缓存淘汰失败", it) }
+        }
     }
 
     private fun trimRenderedHtml(db: ShirohaDatabase) {
@@ -369,7 +373,10 @@ object RoomStore {
             db.fsrsStateDao().clear()
             db.reviewLogDao().clear()
             lastCounts = StoreCounts()
-        }.onFailure { lastError = "清空 Room 失败：${it.message}" }
+        }.onFailure {
+            lastError = "清空 Room 失败：${it.message}"
+            AppLog.e("Room", "清空本地数据失败", it)
+        }
     }
 
     fun flushBlocking(timeoutMs: Long = 2_000L): Boolean {

@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.document
 
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -154,13 +155,16 @@ class OcrBatchQueue(
                         )
                     }
                     succeeded++
+                    AppLog.i("OCR", "识别完成 ${next.fileName}，${markdown.length} 字")
                 } catch (cancelledRun: CancellationException) {
+                    AppLog.w("OCR", "识别被取消 ${next.fileName}")
                     update(next.id) {
                         it.copy(status = OcrTaskStatus.CANCELLED, errorMessage = "已取消", updatedAt = System.currentTimeMillis())
                     }
                     markRemainingCancelled()
                     throw cancelledRun
                 } catch (error: Throwable) {
+                    AppLog.e("OCR", "识别失败 ${next.fileName}（${next.sizeBytes} B）", error)
                     update(next.id) {
                         it.copy(
                             status = OcrTaskStatus.FAILED,

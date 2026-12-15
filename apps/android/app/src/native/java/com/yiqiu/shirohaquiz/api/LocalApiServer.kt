@@ -2,6 +2,7 @@ package com.yiqiu.shirohaquiz.api
 
 import android.content.Context
 import android.util.Log
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.BuildConfig
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,7 @@ class LocalApiServer(
         }
         if (!isAuthorized(session)) {
             Log.d(TAG, "401 $path (token mismatch, allowAnonymous=$allowAnonymous)")
+            AppLog.w("API", "401 未授权：${session.method} $path（来源 ${session.remoteIpAddress}）")
             return json(Response.Status.UNAUTHORIZED, JSONObject().put("error", "unauthorized"))
         }
         return try {
@@ -62,6 +64,8 @@ class LocalApiServer(
                     json(Response.Status.OK, ShirohaApiActions.status(appContext))
                 session.method == Method.GET && path == "/api/v1/banks" ->
                     json(Response.Status.OK, ShirohaApiActions.banks())
+                session.method == Method.GET && path == "/api/v1/logs" ->
+                    json(Response.Status.OK, ShirohaApiActions.logs(appContext, session.parameters))
                 session.method == Method.POST && path == "/api/v1/import" -> importQuestions(session)
                 session.method == Method.POST && path == "/api/v1/sync" -> triggerSync()
                 session.method == Method.POST && path == "/api/v1/plugins" -> installPlugin(session)

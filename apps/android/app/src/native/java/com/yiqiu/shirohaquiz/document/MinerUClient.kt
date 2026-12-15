@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.document
 
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -225,12 +226,15 @@ class MinerUClient(
     }
 
     private fun executeJson(request: Request): JSONObject {
+        AppLog.d("MinerU", "请求 ${request.method} ${request.url.encodedPath}")
         execute(request).use { response ->
             // 先做有界读取再判断长度，避免超大响应先把内存吃满。
             val raw = response.peekBody(MAX_JSON_CHARS.toLong() + 1L).string()
+            AppLog.i("MinerU", "HTTP ${response.code} ${request.url.encodedPath}（${raw.length} 字符响应）")
             if (!response.isSuccessful) {
                 val apiMessage = runCatching { JSONObject(raw).optString("msg") }.getOrNull().orEmpty()
                 val detail = apiMessage.takeIf { it.isNotBlank() } ?: raw.take(180)
+                AppLog.e("MinerU", "HTTP ${response.code} 失败：$detail")
                 throw MinerUException(httpErrorMessage(response.code, detail))
             }
             if (raw.length > MAX_JSON_CHARS) throw MinerUException("MinerU 返回的数据异常过大。")
@@ -242,8 +246,10 @@ class MinerUClient(
     private fun execute(request: Request) = try {
         client.newCall(request).execute()
     } catch (_: SocketTimeoutException) {
+        AppLog.w("MinerU", "请求超时 ${request.url.encodedPath}")
         throw MinerUException("连接 MinerU 超时，请稍后继续查询。")
     } catch (error: IOException) {
+        AppLog.e("MinerU", "请求失败 ${request.url.encodedPath}", error)
         throw MinerUException("无法连接 MinerU：${error.message ?: "请检查网络"}")
     }
 
@@ -253,6 +259,7 @@ class MinerUClient(
         val code = root.opt("code")?.toString().orEmpty()
         if (code != "0") {
             val message = root.optString("msg").ifBlank { minerUErrorMessage(code) }
+            AppLog.e("MinerU", "业务错误码 $code：$message")
             throw MinerUException("MinerU 请求失败（$code）：$message")
         }
         return root.optJSONObject("data") ?: throw MinerUException("MinerU 返回数据不完整。")

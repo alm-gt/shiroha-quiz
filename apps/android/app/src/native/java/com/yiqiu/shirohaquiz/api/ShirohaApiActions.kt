@@ -2,6 +2,8 @@ package com.yiqiu.shirohaquiz.api
 
 import android.content.Context
 import com.yiqiu.shirohaquiz.BuildConfig
+import com.yiqiu.shirohaquiz.core.logging.AppLog
+import com.yiqiu.shirohaquiz.core.logging.LogLevel
 import com.yiqiu.shirohaquiz.core.vault.VaultWorkspace
 import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
@@ -36,6 +38,31 @@ object ShirohaApiActions {
             .put("activeBankName", active?.name ?: JSONObject.NULL)
             .put("bankCount", QuizRepository.banks.size)
             .put("totalQuestions", QuizRepository.banks.sumOf { it.questions.size })
+    }
+
+    /**
+     * `GET /api/v1/logs?level=ERROR&limit=100&keyword=mineru`
+     *
+     * 与 MCP 的 `get_app_logs` 同一份实现，避免「HTTP 能查、MCP 报错」这类漂移。
+     */
+    fun logs(context: Context, params: Map<String, List<String>>): JSONObject {
+        val levelRaw = params["level"]?.firstOrNull().orEmpty().ifBlank { "ALL" }
+        val limitRaw = params["limit"]?.firstOrNull()?.toIntOrNull() ?: 100
+        val keyword = params["keyword"]?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val level = LogLevel.parse(levelRaw)
+        if (!levelRaw.equals("ALL", true) && level == null) {
+            throw ApiException("invalid_level", "level 只支持 ALL / ERROR / WARN / INFO")
+        }
+        val limit = limitRaw.coerceIn(1, McpToolActions.MAX_LOG_LINES)
+        val entries = AppLog.entries(context, level, keyword, limit)
+        val array = JSONArray()
+        entries.forEach { array.put(it.raw) }
+        return JSONObject()
+            .put("level", levelRaw.uppercase(java.util.Locale.US))
+            .put("keyword", keyword ?: JSONObject.NULL)
+            .put("limit", limit)
+            .put("count", array.length())
+            .put("lines", array)
     }
 
     fun banks(): JSONObject {

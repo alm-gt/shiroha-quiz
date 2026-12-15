@@ -198,6 +198,20 @@ internal object McpToolCatalog {
             )
         )
 
+        // ---------------- 日志（Round 12.1） ----------------
+        array.put(
+            tool(
+                "get_app_logs",
+                "[Read] 读取本地运行日志（已脱敏，可直接贴给模型排查）。level 为「不低于该级别」：ERROR 只看错误，" +
+                    "WARN 含错误，INFO 含三档；省略即全部。结果按时间升序，最多 500 条。",
+                props(
+                    "level" to enumProp(listOf("ALL", "ERROR", "WARN", "INFO"), "过滤级别，默认 ALL"),
+                    "limit" to int("返回行数上限，默认 100，最多 ${McpToolActions.MAX_LOG_LINES}"),
+                    "keyword" to str("关键词（大小写不敏感），可选")
+                )
+            )
+        )
+
         // ---------------- Anki（Round 12） ----------------
         array.put(
             tool(

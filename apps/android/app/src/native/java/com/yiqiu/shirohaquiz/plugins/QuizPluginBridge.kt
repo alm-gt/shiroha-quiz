@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.widget.Toast
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.core.store.RoomStore
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.text.PluginBridge
@@ -83,6 +84,18 @@ class QuizPluginBridge(private val context: Context) : PluginBridge {
                     vibrator.vibrate(24L)
                 }
             }
+        }
+    }
+
+    override fun log(level: String, message: String) {
+        if (message.isBlank()) return
+        // 插件可能在循环里刷日志，这里硬截断 300 字
+        val safe = message.take(300)
+        when (level.trim().uppercase()) {
+            "E", "ERROR" -> AppLog.e("Plugin", safe)
+            "W", "WARN", "WARNING" -> AppLog.w("Plugin", safe)
+            "D", "DEBUG" -> AppLog.d("Plugin", safe)
+            else -> AppLog.i("Plugin", safe)
         }
     }
 

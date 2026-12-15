@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.document
 
 import android.content.Context
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.core.vault.VaultWorkspace
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,7 +56,9 @@ object OcrMarkdownSaver {
     ): Outcome {
         if (results.isEmpty()) return Outcome()
         val fs = VaultWorkspace.workspaceFs(context)
-            ?: return Outcome(failures = listOf("工作区" to "尚未设置工作区，请先在「我的 → 数据管理」里选择工作区文件夹。"))
+            ?: return Outcome(failures = listOf("工作区" to "尚未设置工作区，请先在「我的 → 数据管理」里选择工作区文件夹。")).also {
+                AppLog.w("OCR", "保存识别结果失败：未设置工作区")
+            }
         val existing = fs.listFiles(VaultWorkspace.INBOX_DIR).map { it.name }
         val used = existing.toMutableSet()
         val saved = mutableListOf<SavedFile>()
@@ -75,7 +78,9 @@ object OcrMarkdownSaver {
                 counter++
             }
             val path = "${VaultWorkspace.INBOX_DIR}/$candidate"
-            val ok = runCatching { fs.write(path, trimmed.toByteArray(Charsets.UTF_8)) }.getOrDefault(false)
+            val ok = runCatching { fs.write(path, trimmed.toByteArray(Charsets.UTF_8)) }
+                .onFailure { AppLog.e("OCR", "写入工作区失败 $path", it) }
+                .getOrDefault(false)
             if (ok) {
                 used += candidate
                 saved += SavedFile(candidate, path, trimmed.toByteArray().size)

@@ -2,6 +2,7 @@ package com.yiqiu.shirohaquiz.sync.webdav.sync
 
 import android.content.Context
 import android.util.Log
+import com.yiqiu.shirohaquiz.core.logging.AppLog
 import com.yiqiu.shirohaquiz.core.store.ReviewLogEntity
 import com.yiqiu.shirohaquiz.core.store.RoomStore
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -64,6 +65,7 @@ class WebDavSyncEngine(
     suspend fun sync(): SyncOutcome = coroutineScope {
         val settings = runCatching { settingsStore.load() }.getOrNull()
         if (settings == null || settings.baseUrl.isBlank() || settings.username.isBlank()) {
+            AppLog.i("WebDAV", "未配置 WebDAV，跳过同步")
             return@coroutineScope SyncOutcome(SyncCode.NOT_CONFIGURED, "未配置 WebDAV，跳过同步。")
         }
         val credentials = runCatching { settingsStore.credentials() }.getOrNull()
@@ -77,6 +79,7 @@ class WebDavSyncEngine(
         if (resources == null) {
             cancellation.cancel()
             request.cancel()
+            AppLog.w("WebDAV", "对账超时（3s 未响应），本轮跳过")
             return@coroutineScope SyncOutcome(SyncCode.OFFLINE_TIMEOUT, "服务器 3 秒未响应，本轮对账已跳过。")
         }
 
@@ -300,8 +303,10 @@ object WebDavColdStartSync {
             try {
                 lastOutcome = WebDavSyncEngine(app).sync()
                 Log.i("WebDavColdStartSync", "冷启动对账完成：${lastOutcome?.code} ${lastOutcome?.message}")
+                AppLog.i("WebDAV", "冷启动对账完成：${lastOutcome?.code} ${lastOutcome?.message}")
             } catch (error: Throwable) {
                 Log.w("WebDavColdStartSync", "冷启动对账失败：${error.message}")
+                AppLog.e("WebDAV", "冷启动对账失败", error)
             } finally {
                 running = false
             }

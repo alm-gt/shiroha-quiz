@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ReportProblem
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -108,10 +109,13 @@ fun MeScreen(
     onOpenAiSettings: () -> Unit,
     onOpenDataManagement: () -> Unit,
     onOpenStandardFormat: () -> Unit,
+    onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val context = LocalContext.current
     val darkEnabled = QuizRepository.darkThemeEnabled
+    // 崩溃标记只在用户真正去看日志前存在；一进日志页就消费掉，避免永远挂着横幅
+    var crashReport by remember { mutableStateOf(com.yiqiu.shirohaquiz.core.logging.AppLog.lastCrash(context)) }
     val themeOptions = listOf("浅色", "深色")
 
     LazyColumn(
@@ -126,6 +130,25 @@ fun MeScreen(
     ) {
         item {
             ShirohaHeader(kicker = "Me", title = "设置与资料", subtitle = "")
+        }
+
+        crashReport?.let { report ->
+            item {
+                SettingsGroup(title = "上次运行异常") {
+                    SettingsItem(
+                        icon = Icons.Rounded.ReportProblem,
+                        title = "上次异常退出，查看日志",
+                        subtitle = report.lineSequence().firstOrNull { it.contains("设备：") }?.trim()
+                            ?: "已记录崩溃报告，可导出排查",
+                        showChevron = true,
+                        onClick = {
+                            com.yiqiu.shirohaquiz.core.logging.AppLog.clearLastCrash(context)
+                            crashReport = null
+                            onOpenLogs()
+                        }
+                    )
+                }
+            }
         }
 
         item {
@@ -226,7 +249,8 @@ fun MeScreen(
 @Composable
 fun DataManagementScreen(
     onBack: () -> Unit,
-    onOpenCloudBackup: () -> Unit
+    onOpenCloudBackup: () -> Unit,
+    onOpenLogs: () -> Unit
 ) {
     val context = LocalContext.current
     var statusText by remember { mutableStateOf<String?>(null) }
@@ -371,6 +395,14 @@ fun DataManagementScreen(
                 subtitle = "删除本地全部数据，需二次确认",
                 icon = Icons.Rounded.Delete,
                 onClick = { showClearDialog = true }
+            )
+            SettingsItemDivider()
+            SettingsItem(
+                title = "运行日志",
+                subtitle = "查看崩溃与运行日志，可导出到工作区",
+                icon = Icons.Rounded.ReportProblem,
+                showChevron = true,
+                onClick = onOpenLogs
             )
         }
 
