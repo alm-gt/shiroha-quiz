@@ -198,6 +198,31 @@ internal object McpToolCatalog {
             )
         )
 
+        // ---------------- Anki（Round 12） ----------------
+        array.put(
+            tool(
+                "import_anki_deck",
+                "[Write] 从工作区读取 .apkg 并解析。默认 dryRun=true 只返回卡组信息与题目数，" +
+                    "确认后传 dryRun=false 才创建题库。",
+                props(
+                    "path" to str("工作区相对路径，如 inbox/数学.apkg"),
+                    "dryRun" to bool("默认 true：只预览不建库"),
+                    "bankName" to str("可选，覆盖题库名称")
+                ),
+                required = listOf("path")
+            )
+        )
+        array.put(
+            tool(
+                "export_anki_deck",
+                "[Write] 把整个题库导出为 .apkg。有工作区时写入 inbox/，否则写到 App 私有目录。",
+                props(
+                    "bankId" to str("题库 id，省略则用当前活跃题库"),
+                    "includeMedia" to bool("是否导出图片等媒体，默认 true")
+                )
+            )
+        )
+
         // ---------------- 原有工具 ----------------
         array.put(
             tool(

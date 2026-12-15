@@ -124,6 +124,9 @@ object McpProtocol {
             "list_workspace_files" -> McpToolActions.listWorkspaceFiles(context, arguments)
             "read_workspace_file" -> McpToolActions.readWorkspaceFile(context, arguments)
             "write_workspace_file" -> McpToolActions.writeWorkspaceFile(context, arguments)
+            // Anki
+            "import_anki_deck" -> McpToolActions.importAnkiDeck(context, arguments)
+            "export_anki_deck" -> McpToolActions.exportAnkiDeck(context, arguments)
             else -> throw ApiException("unknown_tool", "未知工具：$name")
         }
 

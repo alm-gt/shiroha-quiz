@@ -44,6 +44,17 @@ object DocumentRecognitionManager {
         private set
     var preciseTokenConfigured by mutableStateOf(false)
         private set
+
+    // ---------------------------------------------------------------- 批量队列（Round 12）
+
+    var batchTasks by mutableStateOf<List<OcrBatchTask>>(emptyList())
+        private set
+
+    var batchRunning by mutableStateOf(false)
+        private set
+
+    var batchSaving by mutableStateOf(false)
+        private set
     val shouldShowGlobalTaskCapsule: Boolean
         get() {
             val current = task ?: return false
@@ -66,6 +77,9 @@ object DocumentRecognitionManager {
     private val client = MinerUClient()
     private var workflowJob: Job? = null
     private var resultSaveJob: Job? = null
+    private lateinit var batchEngine: OcrBatchEngine
+    private lateinit var batchQueue: OcrBatchQueue
+    private var batchJob: Job? = null
     private var acknowledgedTerminalTaskId by mutableStateOf<String?>(null)
     private var cleanupAfterImportTaskId: String? = null
     private var initialized = false
@@ -78,6 +92,17 @@ object DocumentRecognitionManager {
         preciseTokenConfigured = store.hasPreciseToken()
         selectedDocument = store.loadSelectedDocument()?.takeIf { File(it.localPath).isFile }
         if (selectedDocument == null) store.saveSelectedDocument(null)
+
+        batchEngine = OcrBatchEngine(appContext)
+        batchQueue = OcrBatchQueue { batchTask, batchSettings, token, onPhase ->
+            batchEngine.recognize(batchTask, batchSettings, token, onPhase)
+        }
+        batchQueue.onChange = {
+            managerScope.launch { publishBatchSnapshot() }
+        }
+        batchQueue.add(store.loadBatchTasks())
+        batchQueue.resetInterrupted()
+        batchTasks = batchQueue.tasks
 
         task = store.loadTask()
         resultImages = task?.let { store.loadImages(it.id) }.orEmpty()
@@ -805,6 +830,231 @@ object DocumentRecognitionManager {
         value?.id?.let(store::clearImages)
         value?.rawResultPath?.let(::File)?.delete()
         value?.resultPath?.let(::File)?.delete()
+    }
+
+    // ---------------------------------------------------------------- 批量识别 API
+
+    /**
+     * 把选中的文件加入队列。逐个做本地预检（格式、大小、页数），不合格的直接拒绝并汇总提示，
+     * 合格的全部入队——不因为一个坏文件就把整批选择作废。
+     */
+    fun addDocuments(uris: List<Uri>) {
+        ensureInitialized()
+        if (uris.isEmpty()) return
+        managerScope.launch {
+            isPreparingDocument = true
+            val rejected = mutableListOf<String>()
+            val accepted = mutableListOf<OcrBatchTask>()
+            val settingsSnapshot = settings
+            withContext(Dispatchers.IO) {
+                uris.forEach { uri ->
+                    val (name, size) = OcrBatchEngine.describe(appContext, uri)
+                    if (!OcrFileSupport.isSupported(name)) {
+                        rejected += "$name：不支持的格式"
+                        return@forEach
+                    }
+                    val realSize = if (size > 0) size else runCatching {
+                        appContext.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+                    }.getOrNull() ?: -1L
+                    val pages = OcrBatchEngine.pageCountOf(appContext, uri, name)
+                    val error = OcrFileSupport.limitError(
+                        settingsSnapshot.mode, name, realSize, pages, settingsSnapshot.pageRange.isNotBlank()
+                    )
+                    if (error != null) {
+                        rejected += "$name：$error"
+                        return@forEach
+                    }
+                    accepted += OcrBatchTask(
+                        id = UUID.randomUUID().toString(),
+                        uri = uri,
+                        fileName = sanitizeAnyFileName(name),
+                        sizeBytes = realSize,
+                        pageCount = pages
+                    )
+                }
+            }
+            isPreparingDocument = false
+            if (accepted.isNotEmpty()) batchQueue.add(accepted)
+            uiMessage = when {
+                accepted.isEmpty() && rejected.isNotEmpty() -> rejected.joinToString("；").take(300)
+                accepted.isEmpty() -> "没有可加入队列的文件。"
+                rejected.isEmpty() -> "已加入 ${accepted.size} 个文件，可开始识别。"
+                else -> "已加入 ${accepted.size} 个；跳过 ${rejected.size} 个：" + rejected.joinToString("；").take(240)
+            }
+        }
+    }
+
+    fun removeBatchTask(id: String) {
+        ensureInitialized()
+        if (batchQueue.isRunning) {
+            uiMessage = "队列运行中，先取消再移除文件。"
+            return
+        }
+        batchQueue.remove(id)
+    }
+
+    fun retryBatchTask(id: String) {
+        ensureInitialized()
+        if (batchQueue.isRunning) {
+            uiMessage = "队列运行中，请等当前批次结束。"
+            return
+        }
+        batchQueue.retry(id)
+    }
+
+    fun clearFinishedBatchTasks() {
+        ensureInitialized()
+        if (batchQueue.isRunning) {
+            uiMessage = "队列运行中，暂不能清理。"
+            return
+        }
+        batchQueue.clearFinished()
+    }
+
+    fun cancelBatch() {
+        ensureInitialized()
+        if (!batchQueue.isRunning) {
+            batchQueue.cancelAll()
+            return
+        }
+        batchQueue.cancelAll()
+        batchEngine.cancel()
+        batchJob?.cancel()
+        batchJob = null
+        batchRunning = false
+        uiMessage = "已取消队列；MinerU 服务器上的任务无法由 App 取消。"
+    }
+
+    fun startBatch() {
+        ensureInitialized()
+        if (batchQueue.isRunning || batchJob?.isActive == true) {
+            uiMessage = "队列正在运行，请等当前批次结束。"
+            return
+        }
+        if (!batchQueue.hasPending) {
+            uiMessage = "队列里没有待识别的文件。"
+            return
+        }
+        if (settings.mode == MinerUMode.PRECISE && !preciseTokenConfigured) {
+            uiMessage = "精准模式需要先保存 MinerU Token。"
+            return
+        }
+        val settingsSnapshot = settings.copy(pageRange = settings.pageRange.filterNot(Char::isWhitespace))
+        val token = if (settingsSnapshot.mode == MinerUMode.PRECISE) store.loadPreciseToken() else ""
+        uiMessage = null
+        batchRunning = true
+        batchJob = managerScope.launch {
+            try {
+                val summary = batchQueue.runAll(settingsSnapshot, token)
+                uiMessage = buildString {
+                    append("本批结束：成功 ${summary.succeeded}")
+                    if (summary.failed > 0) append("，失败 ${summary.failed}")
+                    if (summary.cancelled > 0) append("，取消 ${summary.cancelled}")
+                    append("。")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                uiMessage = "批量识别中断：${error.message ?: "未知错误"}"
+            } finally {
+                batchRunning = false
+                batchJob = null
+            }
+        }
+    }
+
+    /** 逐文件保存到工作区 inbox；返回保存结果供界面提示。 */
+    suspend fun saveAllBatchResults(): OcrMarkdownSaver.Outcome {
+        ensureInitialized()
+        val items = batchQueue.tasks
+            .filter { it.status == OcrTaskStatus.SUCCESS }
+            .map { it.fileName to (it.resultMarkdown ?: "") }
+        if (items.isEmpty()) {
+            uiMessage = "还没有成功的识别结果可保存。"
+            return OcrMarkdownSaver.Outcome()
+        }
+        batchSaving = true
+        return try {
+            val outcome = withContext(Dispatchers.IO) { OcrMarkdownSaver.saveResults(appContext, items) }
+            uiMessage = when {
+                outcome.files.isNotEmpty() && outcome.failures.isEmpty() ->
+                    "已保存 ${outcome.files.size} 个文件到工作区 inbox，下次扫描将自动导入。"
+                outcome.files.isNotEmpty() ->
+                    "已保存 ${outcome.files.size} 个；失败 ${outcome.failures.size} 个。"
+                else -> outcome.failures.firstOrNull()?.second ?: "保存失败。"
+            }
+            outcome
+        } finally {
+            batchSaving = false
+        }
+    }
+
+    suspend fun saveMergedBatchResults(): OcrMarkdownSaver.Outcome {
+        ensureInitialized()
+        val items = batchQueue.tasks
+            .filter { it.status == OcrTaskStatus.SUCCESS }
+            .map { it.fileName to (it.resultMarkdown ?: "") }
+        if (items.isEmpty()) {
+            uiMessage = "还没有成功的识别结果可合并。"
+            return OcrMarkdownSaver.Outcome()
+        }
+        batchSaving = true
+        return try {
+            val outcome = withContext(Dispatchers.IO) { OcrMarkdownSaver.saveMerged(appContext, items) }
+            uiMessage = if (outcome.files.isNotEmpty()) {
+                "已合并保存为 ${outcome.files.first().fileName}。"
+            } else {
+                outcome.failures.firstOrNull()?.second ?: "合并保存失败。"
+            }
+            outcome
+        } finally {
+            batchSaving = false
+        }
+    }
+
+    /**
+     * 把某一条成功结果送进题库导入流程。只处理单个文件：一次性把整批 Markdown 塞给
+     * 导入解析器，既超出上下文也超出解析器能稳定处理的篇幅。
+     */
+    suspend fun prepareImportDraftFromBatch(taskId: String): Boolean {
+        ensureInitialized()
+        if (isPreparingImport) return false
+        val task = batchQueue.tasks.firstOrNull { it.id == taskId && it.status == OcrTaskStatus.SUCCESS }
+            ?: run {
+                uiMessage = "该项没有可导入的识别结果。"
+                return false
+            }
+        val text = task.resultMarkdown?.trim().orEmpty()
+        if (text.isBlank()) {
+            uiMessage = "识别文本为空，无法进入导入。"
+            return false
+        }
+        isPreparingImport = true
+        return try {
+            pendingImportDraft = DocumentImportDraft(
+                id = UUID.randomUUID().toString(),
+                sourceFileName = task.fileName,
+                text = text,
+                hasImageReferences = false,
+                images = emptyList(),
+                imageAssignments = emptyMap(),
+                target = DocumentImportTarget.QUESTIONS
+            )
+            true
+        } finally {
+            isPreparingImport = false
+        }
+    }
+
+    private fun publishBatchSnapshot() {
+        batchTasks = batchQueue.tasks
+        batchRunning = batchQueue.isRunning
+        runCatching { store.saveBatchTasks(batchQueue.tasks) }
+    }
+
+    private fun sanitizeAnyFileName(value: String): String {
+        val clean = value.replace(Regex("[\r\n/\\]"), "_").trim().take(120)
+        return clean.ifBlank { "document" }
     }
 
     private fun ensureInitialized() {

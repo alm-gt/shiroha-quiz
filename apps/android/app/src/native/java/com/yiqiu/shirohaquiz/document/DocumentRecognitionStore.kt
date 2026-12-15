@@ -128,6 +128,70 @@ class DocumentRecognitionStore(context: Context) {
         check(preferences.edit().putString(KEY_TASK, json.toString()).commit()) { "识别任务暂存失败。" }
     }
 
+    // ---------------------------------------------------------------- 批量队列（Round 12）
+
+    /**
+     * 只持久化队列的元信息，不存识别正文：正文可能有几 MB，写进 SharedPreferences
+     * 会把 prefs 撑成灾难；恢复后已完成项退回 PENDING，提示用户重新提交即可。
+     */
+    fun loadBatchTasks(): List<OcrBatchTask> {
+        val raw = preferences.getString(KEY_BATCH_TASKS, null) ?: return emptyList()
+        return runCatching {
+            val rows = JSONArray(raw)
+            buildList {
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val uri = android.net.Uri.parse(row.getString("uri"))
+                    add(
+                        OcrBatchTask(
+                            id = row.getString("id"),
+                            uri = uri,
+                            fileName = row.getString("fileName"),
+                            sizeBytes = row.optLong("sizeBytes", 0L),
+                            pageCount = row.optInt("pageCount", 0).takeIf { it > 0 },
+                            status = if (row.optString("status") == OcrTaskStatus.SUCCESS.name) {
+                                OcrTaskStatus.PENDING
+                            } else {
+                                runCatching { OcrTaskStatus.valueOf(row.optString("status")) }
+                                    .getOrDefault(OcrTaskStatus.PENDING)
+                            },
+                            progress = 0f,
+                            errorMessage = row.optString("errorMessage").takeIf { it.isNotBlank() },
+                            note = if (row.optString("status") == OcrTaskStatus.SUCCESS.name) {
+                                "上次已完成，但结果未随队列保留，请重新识别。"
+                            } else {
+                                null
+                            },
+                            updatedAt = row.optLong("updatedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveBatchTasks(tasks: List<OcrBatchTask>) {
+        if (tasks.isEmpty()) {
+            preferences.edit().remove(KEY_BATCH_TASKS).apply()
+            return
+        }
+        val rows = JSONArray()
+        tasks.forEach { task ->
+            rows.put(
+                JSONObject()
+                    .put("id", task.id)
+                    .put("uri", task.uri.toString())
+                    .put("fileName", task.fileName)
+                    .put("sizeBytes", task.sizeBytes)
+                    .put("pageCount", task.pageCount ?: 0)
+                    .put("status", task.status.name)
+                    .put("errorMessage", task.errorMessage)
+                    .put("updatedAt", task.updatedAt)
+            )
+        }
+        preferences.edit().putString(KEY_BATCH_TASKS, rows.toString()).apply()
+    }
+
     fun hasPreciseToken(): Boolean = !secureSecrets.get(SECRET_PRECISE_TOKEN).isNullOrBlank()
 
     fun loadImages(taskId: String): List<DocumentImageAsset> {
@@ -186,6 +250,7 @@ class DocumentRecognitionStore(context: Context) {
         private const val KEY_SETTINGS = "settings"
         private const val KEY_SELECTED_DOCUMENT = "selected_document"
         private const val KEY_TASK = "active_task"
+        private const val KEY_BATCH_TASKS = "batch_tasks"
         private const val SECRET_PRECISE_TOKEN = "mineru_precise_token"
     }
 }

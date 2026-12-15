@@ -74,6 +74,8 @@ internal object MathDomCache {
         if (context == null || warmed) return
         if (!RoomStore.isReady()) return
         warmed = true
+        // Round 12：冷启动顺带治理 L2 容量，避免长期使用后表无限膨胀。
+        RoomStore.enforceRenderedHtmlLimit()
         val rows = RoomStore.recentRenderedHtml(MAX_ENTRIES)
         if (rows.isEmpty()) return
         synchronized(this) {

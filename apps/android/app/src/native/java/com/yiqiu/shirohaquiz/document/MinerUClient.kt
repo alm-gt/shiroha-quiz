@@ -33,6 +33,8 @@ class MinerUClient(
     ): MinerUUploadTicket {
         val payload = JSONObject()
             .put("file_name", fileName)
+            // Round 12：按扩展名动态传文件类型，不再假定 PDF
+            .put("file_type", fileTypeOf(fileName))
             .put("language", settings.language)
             .put("enable_table", settings.enableTable)
             .put("is_ocr", settings.isOcr)
@@ -62,6 +64,7 @@ class MinerUClient(
             .put("name", fileName)
             .put("data_id", dataId)
             .put("is_ocr", settings.isOcr)
+            .put("file_type", fileTypeOf(fileName))
         settings.pageRange.trim().takeIf { it.isNotBlank() }?.let { file.put("page_ranges", it) }
 
         val payload = JSONObject()
@@ -195,6 +198,15 @@ class MinerUClient(
                     }
                 }
             }
+        }
+    }
+
+    /** 与 `OcrFileSupport.fileTypeOf` 保持一致；放在这里是为了不引入 document 包的循环依赖。 */
+    private fun fileTypeOf(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "jpg", "jpeg" -> "jpg"
+            else -> ext.ifBlank { "pdf" }
         }
     }
 

@@ -158,7 +158,7 @@ curl -s -H "Authorization: Bearer $SHIROHA_TOKEN" $SHIROHA_API_URL/api/v1/status
 
 ## 4. 可用 Tools
 
-工具共 16 个，描述里带 `[Read]` / `[Write]` / `[Batch]` / `[Files]` 前缀，客户端可直接据此判断风险等级。
+工具共 18 个（Round 12 新增两个 Anki 卡组工具），描述里带 `[Read]` / `[Write]` / `[Batch]` / `[Files]` 前缀，客户端可直接据此判断风险等级。
 
 ### 只读
 
@@ -190,6 +190,15 @@ curl -s -H "Authorization: Bearer $SHIROHA_TOKEN" $SHIROHA_API_URL/api/v1/status
 |---|---|---|
 | `[Batch] batch_update_questions` | `bankId`, `updates[{questionId,patch}]`, `dryRun`=**true** | 默认只预览 `willUpdate` 与前后对照；确认后传 `dryRun=false` 才落库。单次 ≤200 条 |
 | `[Batch] batch_delete_questions` | `bankId`, `questionIds[]`, `confirm`=false | 单次 ≤50 条，超限直接报 `too_many_ids` |
+
+### Anki 卡组（Round 12）
+
+| Tool | 入参 | 保护 |
+|---|---|---|
+| `[Write] import_anki_deck` | `path`（工作区内的 `.apkg`）、`dryRun`=**true** | 默认只解析并返回 `{deckName, questionCount, mediaCount, fields, skippedNotes}`，不落库；传 `dryRun=false` 才建题库。包体 ≤200 MB，仅支持 `collection.anki2/anki21` |
+| `[Write] export_anki_deck` | `bankId?`（缺省=当前题库）、`includeMedia`=true | 生成 `.apkg`，有工作区就写入 `inbox/Anki_{题库名}_{时间戳}.apkg` 并返回 `filePath`；无工作区落到应用私有目录。返回 `{success, filePath, sizeBytes, questionCount, mediaCount}` |
+
+Anki 相关约定：字段 1 → 题干，其余字段 → 解析，字段 2 纯文本（≤200 字）→ 答案，题型记为 `SHORT`；媒体按真实文件名解包并重写引用，单包媒体 ≤500 个、总计 ≤200 MB；`collection.anki21b`（zstd）不支持，会明确提示用 Anki 桌面端「导出 → 支持旧版 Anki」。
 
 任何工具发生一次瞬时 IO 异常（如数据库锁冲突）会在 100 ms 后自动重试一次，仍失败才返回错误。
 

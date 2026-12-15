@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
@@ -154,10 +155,13 @@ import com.yiqiu.shirohaquiz.ui.components.MathText
 import com.yiqiu.shirohaquiz.ui.text.LatexSegmenter
 import com.yiqiu.shirohaquiz.ui.util.bankDisplayPath
 import androidx.compose.ui.res.painterResource
+import com.yiqiu.shirohaquiz.core.anki.AnkiDeckPreview
+import com.yiqiu.shirohaquiz.core.anki.AnkiImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -709,6 +713,101 @@ internal fun ImportScreen(
         }
     }
 
+    // ---------------- Anki .apkg 导入（Round 12）
+    // 与在线文档识别互补：Anki 卡组自带字段结构与媒体，走独立解析器，不经过文本解析流程。
+    var ankiPreview by remember { mutableStateOf<AnkiDeckPreview?>(null) }
+    var ankiPickedFile by remember { mutableStateOf<File?>(null) }
+    val ankiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val displayName = queryFileName(context, uri)
+        isImportBusy = true
+        busyText = "正在解析 Anki 卡组……"
+        statusText = "正在解析 Anki 卡组：$displayName"
+        isStatusWarn = false
+        importScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val target = File(context.cacheDir, "anki_import").apply { mkdirs() }.resolve("picked.apkg")
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("无法读取该文件")
+                    val mediaDir = File(context.filesDir, "anki_media").apply { mkdirs() }
+                    target to AnkiImporter.preview(context, target, mediaDir)
+                }
+            }
+            isImportBusy = false
+            outcome.onSuccess { (file, preview) ->
+                ankiPickedFile = file
+                ankiPreview = preview
+                statusText = buildString {
+                    append("Anki 卡组「${preview.deckName}」：${preview.questionCount} 题")
+                    if (preview.mediaCount > 0) append("、${preview.mediaCount} 个媒体文件")
+                    if (preview.skippedNotes > 0) append("，${preview.skippedNotes} 条笔记因空字段被跳过")
+                }
+                isStatusWarn = preview.skippedNotes > 0
+            }
+            outcome.onFailure {
+                statusText = "Anki 卡组解析失败：${it.message ?: "文件可能已损坏"}"
+                isStatusWarn = true
+            }
+        }
+    }
+
+    ankiPreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = { ankiPreview = null },
+            title = { Text("导入 Anki 卡组") },
+            text = {
+                Column {
+                    Text("卡组：${preview.deckName}")
+                    Text("题目：${preview.questionCount} 题")
+                    Text("媒体：${preview.mediaCount} 个")
+                    if (preview.fieldNames.size > 1) {
+                        Text("字段映射：第 1 个字段 → 题干，其余字段 → 解析")
+                    }
+                    if (preview.skippedNotes > 0) {
+                        Text("有 ${preview.skippedNotes} 条笔记字段为空，将被跳过。")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = preview.questionCount > 0 && !isImportBusy,
+                    onClick = {
+                        val source = ankiPickedFile
+                        ankiPreview = null
+                        if (source == null) return@TextButton
+                        isImportBusy = true
+                        busyText = "正在写入 Anki 卡组……"
+                        importScope.launch {
+                            val outcome = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    AnkiImporter.importIntoBank(
+                                        context,
+                                        source,
+                                        File(context.filesDir, "anki_media").apply { mkdirs() }
+                                    )
+                                }
+                            }
+                            isImportBusy = false
+                            outcome.onSuccess {
+                                statusText = "已导入「${it.deckName}」：${it.questionCount} 题。"
+                                isStatusWarn = false
+                            }
+                            outcome.onFailure {
+                                statusText = "写入失败：${it.message ?: "未知错误"}"
+                                isStatusWarn = true
+                            }
+                        }
+                    }
+                ) { Text("确认导入") }
+            },
+            dismissButton = {
+                TextButton(onClick = { ankiPreview = null }) { Text("取消") }
+            }
+        )
+    }
+
     fun startParse() {
         if (isImportBusy) return
         if (rawText.isBlank() || (useDualImport && answerText.isBlank())) {
@@ -1082,6 +1181,19 @@ internal fun ImportScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        FilterChip(
+                            selected = false,
+                            enabled = !isImportBusy,
+                            onClick = { ankiPicker.launch(arrayOf("*/*")) },
+                            label = { Text("导入 Anki 卡组") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        )
                         FilterChip(
                             selected = false,
                             enabled = !isImportBusy,

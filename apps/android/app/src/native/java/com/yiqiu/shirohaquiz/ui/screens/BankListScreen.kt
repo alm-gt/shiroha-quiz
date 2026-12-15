@@ -52,12 +52,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yiqiu.shirohaquiz.core.anki.AnkiExporter
+import com.yiqiu.shirohaquiz.core.vault.VaultWorkspace
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizFolder
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -68,6 +71,13 @@ import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
 import com.yiqiu.shirohaquiz.ui.components.shirohaNoRippleClickable
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 题库管理：文件管理器式的下钻导航。
@@ -87,6 +97,7 @@ fun BankListScreen(
     onFolderIdChange: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val exportScope = rememberCoroutineScope()
     val activeBank = QuizRepository.activeBank()
     // 目录层级由上层托管：从刷题模式返回时仍停在原来的文件夹
     var currentFolderId by remember(folderId) { mutableStateOf(folderId) }
@@ -351,6 +362,15 @@ fun BankListScreen(
                                 },
                                 onDetail = { onOpenBankDetail(bank.id) },
                                 onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
+                                onExportAnki = {
+                                    exportScope.launch {
+                                        val message = withContext(Dispatchers.IO) {
+                                            runCatching { exportBankToAnki(context, bank) }
+                                                .getOrElse { "导出失败：${it.message ?: "未知错误"}" }
+                                        }
+                                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                },
                                 onRename = {
                                     renameBankTarget = bank
                                     renameBankText = bank.name
@@ -522,6 +542,7 @@ private fun BankRow(
     onSetActive: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
+    onExportAnki: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -558,6 +579,11 @@ private fun BankRow(
                             text = { Text("重命名") },
                             leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                             onClick = { menuExpanded = false; onRename() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("导出为 Anki 卡组") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
+                            onClick = { menuExpanded = false; onExportAnki() }
                         )
                         DropdownMenuItem(
                             text = { Text("移动到文件夹") },
@@ -624,5 +650,30 @@ private fun BankEmptyState(
             TextButton(onClick = onCreateFolder) { Text("新建文件夹") }
             TextButton(onClick = onImport) { Text("导入题库") }
         }
+    }
+}
+
+/** 把题库导出为 .apkg；优先落进工作区 inbox，没设工作区就写到应用外部私有目录。 */
+private suspend fun exportBankToAnki(context: android.content.Context, bank: QuizBank): String {
+    if (bank.questions.isEmpty()) return "「${bank.name}」是空题库，没有可导出的题目。"
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val safeName = bank.name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(32).ifBlank { "quiz" }
+    val fileName = "Anki_${safeName}_$stamp.apkg"
+    val temp = File(context.cacheDir, "anki_export").apply { mkdirs() }.resolve(fileName)
+    val result = AnkiExporter.export(bank, temp, deckName = bank.name, includeMedia = true)
+    try {
+        val fs = VaultWorkspace.workspaceFs(context)
+        if (fs != null) {
+            val path = "${VaultWorkspace.INBOX_DIR}/$fileName"
+            if (!fs.write(path, temp.readBytes())) return "写入工作区失败：$path"
+            return "已导出 ${result.questionCount} 题到工作区 $path（${result.mediaCount} 个媒体）。"
+        }
+        val externalDir = context.getExternalFilesDir("anki") ?: File(context.filesDir, "anki")
+        externalDir.mkdirs()
+        val target = File(externalDir, fileName)
+        temp.copyTo(target, overwrite = true)
+        return "已导出 ${result.questionCount} 题到 ${target.absolutePath}（未设置工作区）。"
+    } finally {
+        temp.delete()
     }
 }

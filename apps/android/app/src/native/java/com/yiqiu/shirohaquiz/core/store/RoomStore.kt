@@ -265,15 +265,51 @@ object RoomStore {
         database?.renderedHtmlDao()?.count() ?: 0
     }.getOrDefault(0)
 
-    /** 异步写入；缓存写失败不影响渲染，只记 lastError。 */
+    /** 异步写入；缓存写失败不影响渲染，只记 lastError。写完之后顺手做一次容量检查。 */
     fun saveRenderedHtml(textHash: String, html: String, updatedAt: Long = System.currentTimeMillis()) {
         val db = database ?: return
         executor.execute {
             runCatching {
                 db.renderedHtmlDao().upsert(RenderedHtmlEntity(textHash, html, updatedAt))
+                trimRenderedHtml(db)
             }.onFailure { lastError = "写入渲染缓存失败：${it.message}" }
         }
     }
+
+    /**
+     * 渲染缓存的容量上限（Round 12）。
+     *
+     * 之前的策略只有「内存 300 条」，Room 一层没有任何上限：长期使用后表会无限长，
+     * 冷启动 warm() 把它读回来也只会挤掉内存。现在两条线先到先触发：
+     * 条目数超过 [MAX_RENDERED_HTML_ENTRIES]，或正文总字节超过 [MAX_RENDERED_HTML_BYTES]。
+     * 淘汰按 updatedAt 升序删最老的——渲染缓存的价值本来就是「最近看过的题更快」。
+     */
+    fun enforceRenderedHtmlLimit() {
+        val db = database ?: return
+        executor.execute { runCatching { trimRenderedHtml(db) } }
+    }
+
+    private fun trimRenderedHtml(db: ShirohaDatabase) {
+        val dao = db.renderedHtmlDao()
+        var count = dao.count()
+        if (count > MAX_RENDERED_HTML_ENTRIES) {
+            dao.deleteOldest(count - MAX_RENDERED_HTML_ENTRIES)
+            count = dao.count()
+        }
+        var bytes = dao.totalBytes()
+        if (bytes > MAX_RENDERED_HTML_BYTES) {
+            // 逐批淘汰：每次删掉最老的 10%，避免一条大正文引发出几千次单删。
+            while (bytes > MAX_RENDERED_HTML_BYTES && count > 0) {
+                val batch = (count / 10).coerceAtLeast(1)
+                dao.deleteOldest(batch)
+                count = dao.count()
+                bytes = dao.totalBytes()
+            }
+        }
+    }
+
+    const val MAX_RENDERED_HTML_ENTRIES = 2000
+    const val MAX_RENDERED_HTML_BYTES = 5L * 1024L * 1024L
 
     /** 只保留给定的 key（LRU 淘汰用），其余删掉。 */
     fun retainRenderedHtml(keep: List<String>) {

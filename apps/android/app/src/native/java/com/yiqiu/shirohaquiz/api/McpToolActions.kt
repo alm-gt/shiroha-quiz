@@ -1,6 +1,9 @@
 package com.yiqiu.shirohaquiz.api
 
 import android.content.Context
+import com.yiqiu.shirohaquiz.core.anki.AnkiException
+import com.yiqiu.shirohaquiz.core.anki.AnkiExporter
+import com.yiqiu.shirohaquiz.core.anki.AnkiImporter
 import com.yiqiu.shirohaquiz.core.store.RoomStore
 import com.yiqiu.shirohaquiz.core.text.MathDomCache
 import com.yiqiu.shirohaquiz.core.vault.VaultWorkspace
@@ -14,6 +17,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.io.File
 import java.util.Locale
 
 /**
@@ -37,6 +41,7 @@ object McpToolActions {
     const val MAX_BATCH_DELETE = 50
     const val MAX_FILE_READ_BYTES = 64 * 1024
     const val MAX_FILE_WRITE_BYTES = 256 * 1024
+    const val MAX_APKG_BYTES = 200L * 1024 * 1024
     const val SNIPPET_RADIUS = 40
 
     // ------------------------------------------------------------------ 批次 1
@@ -490,6 +495,96 @@ object McpToolActions {
         if (!fs.write(path, bytes)) throw ApiException("write_failed", "写入 $path 失败")
         return JSONObject().put("success", true).put("path", path).put("bytes", bytes.size)
     }
+
+    // ------------------------------------------------------------------ Anki
+
+    /** 导入 `.apkg`：默认只预览（dryRun=true），确认后才落库。 */
+    fun importAnkiDeck(context: Context, args: JSONObject): JSONObject {
+        val path = safeWorkspacePath(args.optString("path"))
+        if (!path.lowercase(Locale.ROOT).endsWith(".apkg")) {
+            throw ApiException("invalid_extension", "只支持 .apkg 卡组文件")
+        }
+        val fs = VaultWorkspace.workspaceFs(context)
+            ?: throw ApiException("no_workspace", "请先在 App 内设置工作区，并把 .apkg 放进 inbox")
+        val bytes = fs.read(path) ?: throw ApiException("file_not_found", "读不到 $path")
+        if (bytes.isEmpty()) throw ApiException("empty_file", "$path 是空文件")
+        if (bytes.size.toLong() > MAX_APKG_BYTES) {
+            throw ApiException("file_too_large", "卡组超过 ${MAX_APKG_BYTES / (1024 * 1024)} MB")
+        }
+        val temp = File(context.cacheDir, "mcp-anki").apply { mkdirs() }.resolve("upload.apkg")
+        val mediaDir = File(context.filesDir, "anki_media").apply { mkdirs() }
+        try {
+            temp.writeBytes(bytes)
+            val dryRun = args.optBoolean("dryRun", true)
+            val result = try {
+                if (dryRun) {
+                    AnkiImporter.preview(context, temp, mediaDir)
+                } else {
+                    AnkiImporter.importIntoBank(context, temp, mediaDir)
+                }
+            } catch (error: AnkiException) {
+                throw ApiException("apkg_invalid", error.message ?: "卡组解析失败")
+            } catch (error: IllegalArgumentException) {
+                throw ApiException("apkg_invalid", error.message ?: "卡组解析失败")
+            }
+            val reply = JSONObject()
+                .put("deckName", result.deckName)
+                .put("questionCount", result.questionCount)
+                .put("mediaCount", result.mediaCount)
+                .put("skippedNotes", result.skippedNotes)
+                .put("fields", JSONArray(result.fieldNames))
+                .put("dryRun", dryRun)
+                .put("path", path)
+            if (dryRun) {
+                reply.put("success", false)
+                    .put("hint", "确认导入请再次调用并传 dryRun=false")
+            } else {
+                reply.put("success", true).put("imported", result.questionCount)
+            }
+            return reply
+        } finally {
+            temp.delete()
+        }
+    }
+
+    /** 导出某个题库为 `.apkg`；有工作区就写进 inbox，否则落到应用私有目录。 */
+    fun exportAnkiDeck(context: Context, args: JSONObject): JSONObject {
+        val bank = resolveBank(args)
+        if (bank.questions.isEmpty()) throw ApiException("empty_bank", "题库「${bank.name}」是空的，没什么可导出")
+        val includeMedia = args.optBoolean("includeMedia", true)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val fileName = "Anki_${sanitizeName(bank.name)}_$stamp.apkg"
+        val temp = File(context.cacheDir, "mcp-anki").apply { mkdirs() }.resolve(fileName)
+        try {
+            val result = AnkiExporter.export(bank, temp, deckName = bank.name, includeMedia = includeMedia)
+            val fs = VaultWorkspace.workspaceFs(context)
+            val reply = JSONObject()
+                .put("success", true)
+                .put("deckName", bank.name)
+                .put("questionCount", result.questionCount)
+                .put("mediaCount", result.mediaCount)
+                .put("includeMedia", includeMedia)
+            if (fs != null) {
+                val path = "${VaultWorkspace.INBOX_DIR}/$fileName"
+                if (!fs.write(path, temp.readBytes())) throw ApiException("write_failed", "写入 $path 失败")
+                reply.put("filePath", path)
+                    .put("sizeBytes", temp.length())
+                    .put("hint", "已保存到工作区 inbox，可用 Anki 桌面版导入")
+            } else {
+                val fallback = File(context.filesDir, "anki_export").apply { mkdirs() }.resolve(fileName)
+                temp.copyTo(fallback, overwrite = true)
+                reply.put("filePath", fallback.absolutePath)
+                    .put("sizeBytes", fallback.length())
+                    .put("hint", "尚未设置工作区，卡组已保存到应用私有目录")
+            }
+            return reply
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun sanitizeName(raw: String): String =
+        raw.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(32).ifBlank { "quiz" }
 
     // ------------------------------------------------------------------ 内部
 

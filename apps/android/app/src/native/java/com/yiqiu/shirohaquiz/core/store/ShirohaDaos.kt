@@ -143,6 +143,14 @@ interface RenderedHtmlDao {
     @Query("SELECT COUNT(*) FROM rendered_html")
     fun count(): Int
 
+    /** 当前缓存正文总字节数（Round 12 容量治理用）。 */
+    @Query("SELECT COALESCE(SUM(LENGTH(html)), 0) FROM rendered_html")
+    fun totalBytes(): Long
+
+    /** 按 updatedAt 最老的先删，单次最多删 limit 条。 */
+    @Query("DELETE FROM rendered_html WHERE textHash IN (SELECT textHash FROM rendered_html ORDER BY updatedAt ASC LIMIT :limit)")
+    fun deleteOldest(limit: Int)
+
     @Query("DELETE FROM rendered_html")
     fun clear()
 

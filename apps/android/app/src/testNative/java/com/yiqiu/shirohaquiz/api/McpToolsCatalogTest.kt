@@ -25,8 +25,9 @@ class McpToolsCatalogTest {
     }
 
     @Test
-    fun exposesSixteenToolsWithUniqueNames() {
-        assertEquals(16, tools.size)
+    fun exposesAllToolsWithUniqueNames() {
+        // Round 11 从 4 个扩到 16，Round 12 再加两个 Anki 工具
+        assertEquals(18, tools.size)
         assertEquals(tools.size, tools.map { it.getString("name") }.toSet().size)
     }
 
